@@ -1,0 +1,59 @@
+{% if not q %}
+<div class="vazio">
+  <p>Digite um código ou parte da descrição.</p>
+  <p class="dica">As palavras podem vir em qualquer ordem e sem acento. Tecle <kbd>/</kbd> para focar a busca.</p>
+  <ul class="refs-carregadas">
+    {% for r in referencias %}<li>{{ r|ref }}</li>{% endfor %}
+  </ul>
+</div>
+{% for titulo, lista in [("★ Favoritos", favoritos), ("Vistos recentemente", recentes)] if lista %}
+<h2>{{ titulo }}</h2>
+<ul class="lista compacta">
+  {% for f in lista %}
+  <li class="res"><a class="res-link" href="/abrir/{{ f.base }}/{{ f.codigo }}">
+    <span class="res-cab"><span class="tag tag-{{ f.base|lower }}">{{ f.base }}</span><span class="cod">{{ f.codigo }}</span></span>
+    <span class="res-desc">{{ f.descricao }}</span>
+    <span class="res-classe">{{ "Composição" if f.tipo == "C" else "Insumo" }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% endfor %}
+{% elif not resultados %}
+<div class="vazio"><p>Nada encontrado para <b>{{ q }}</b>.</p><p class="dica">Tente menos palavras ou remova filtros.</p></div>
+{% else %}
+<p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
+<ul class="lista">
+  {% for r in resultados %}
+  {% set ex = r.extra|jsonload %}
+  <li class="res">
+    <a href="/{{ 'c' if r.tipo == 'C' else 'i' }}/{{ r.item_id }}" class="res-link">
+      <span class="res-cab">
+        <span class="tag tag-{{ r.base|lower }}">{{ r.base }}</span>
+        <span class="tag tag-tipo">{{ "Composição" if r.tipo == "C" else "Insumo" }}</span>
+        <span class="cod">{{ r.codigo }}</span>
+      </span>
+      <span class="res-desc">{{ r.desc_hl|safe }}</span>
+      <span class="res-classe">{{ r.classe or "" }}{% if r.subclasse %} › {{ r.subclasse }}{% endif %}</span>
+      <span class="res-un">{{ r.unidade }}</span>
+      <span class="res-preco">{% if r.preco is not none %}R$ {{ r.preco|num }}{% elif ex.custo_formula %}<small>{{ ex.custo_formula }}</small>{% endif %}</span>
+    </a>
+    <button type="button" class="btn-icone" title="Copiar (código, descrição, unidade, preço)"
+            data-copy="{{ r.codigo }}&#9;{{ r.descricao }}&#9;{{ r.unidade }}&#9;{{ r.preco|num if r.preco is not none else ex.custo_formula or '' }}&#9;{{ r.base }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+      <span class="sr">Copiar</span>
+    </button>
+    <button type="button" class="btn-icone" title="Adicionar à cesta" data-cesta="{{ r.tipo }}:{{ r.item_id }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="sr">Adicionar à cesta</span>
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+{% if paginas > 1 %}
+<nav class="paginacao">
+  {% if pagina > 1 %}<button type="button" data-pagina="{{ pagina - 1 }}">‹ Anterior</button>{% endif %}
+  <span>{{ pagina }} / {{ paginas }}</span>
+  {% if pagina < paginas %}<button type="button" data-pagina="{{ pagina + 1 }}">Próxima ›</button>{% endif %}
+</nav>
+{% endif %}
+{% endif %}

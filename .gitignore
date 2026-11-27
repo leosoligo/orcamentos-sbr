@@ -1,0 +1,10 @@
+# dados e artefatos locais (não vão para o git)
+Source/
+Orcamentos/
+*.db
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+.claude/

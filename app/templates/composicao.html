@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ c.codigo }} · {{ ref.base }}{% endblock %}
+{% block conteudo %}
+<a href="javascript:history.back()" class="voltar">‹ Voltar</a>
+
+<article class="cartao cabecalho">
+  <div class="res-cab">
+    <span class="tag tag-{{ ref.base|lower }}">{{ ref.base }}</span>
+    <span class="tag tag-tipo">Composição</span>
+    <span class="cod grande">{{ c.codigo }}</span>
+    <span class="ref-info">{{ ref|ref }}</span>
+  </div>
+  <h1>{{ c.descricao }}</h1>
+  {% if c.classe %}<p class="caminho">{{ c.classe }}{% if c.tipo %} › {{ c.tipo }}{% endif %}{% if c.agrupador %} › {{ c.agrupador }}{% endif %}</p>{% endif %}
+
+  <div class="preco-linha">
+    <div><span class="rotulo">Unidade</span><span class="valor">{{ c.unidade }}</span></div>
+    <div><span class="rotulo">Custo unitário</span>
+      <span class="valor destaque">{% if c.custo is not none %}R$ {{ c.custo|num }}{% elif extra.custo_formula %}{{ extra.custo_formula }}{% else %}—{% endif %}</span>
+    </div>
+    <div class="acoes">
+      <button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>
+      <button type="button" class="btn" data-cesta="C:{{ c.id }}">+ Cesta</button>
+      {% if cadernos %}
+      <a class="btn" href="/caderno/{{ cadernos[0].arquivo|urlencode }}#page={{ cadernos[0].pagina }}" target="_blank" rel="noopener">📘 Caderno técnico</a>
+      {% endif %}
+      <button type="button" class="btn estrela" data-favorito="C:{{ c.id }}" aria-pressed="{{ 'true' if favorito else 'false' }}" title="Favorito">★</button>
+    </div>
+  </div>
+  {% if ref.base == "SINAPI" %}
+  <div class="cadernos cadernos-{{ modo_caderno or 'nenhum' }}">
+    <b>📘 Caderno técnico</b>
+    {% if modo_caderno == "ficha" %}<span>Ficha desta composição:</span>
+    {% elif modo_caderno == "citada" %}<span>Sem ficha própria; citada em:</span>
+    {% elif modo_caderno == "relacionado" %}<span>Esta composição não consta na edição dos cadernos em <code>Source/Cadernos Técnicos</code>. Caderno do mesmo grupo de serviços:</span>
+    {% else %}<span>Nenhum caderno técnico encontrado para esta composição.</span>{% endif %}
+    {% for k in cadernos %}
+      <a href="/caderno/{{ k.arquivo|urlencode }}#page={{ k.pagina }}" target="_blank" rel="noopener">{{ k.arquivo|replace("SINAPI-CT-", "")|replace(".pdf", "")|replace("-", " ")|title }}{% if modo_caderno != "relacionado" %}, p. {{ k.pagina }}{% endif %}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% set partes = [("Mão de obra", c.custo_mo), ("Material", c.custo_mat), ("Equipamento", c.custo_equip),
+                   ("Serviços" if ref.base == "SETOP" else "Terceiros", c.custo_terc), ("Outros", c.custo_outros)] %}
+  {% set partes = partes|selectattr(1)|list %}
+  {% if partes and c.custo %}
+  <div class="composicao-custo">
+    <div class="barra">{% for nome, v in partes %}<span class="seg seg-{{ loop.index }}" style="width: {{ (v / c.custo * 100)|round(1) }}%" title="{{ nome }}"></span>{% endfor %}</div>
+    <ul class="legenda">
+      {% for nome, v in partes %}<li><i class="seg-{{ loop.index }}"></i>{{ nome }} <b>R$ {{ v|num }}</b> <small>{{ (v / c.custo * 100)|num(1) }}%</small></li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if ref.base == "SETOP" and (c.producao or extra.producao_formula) %}
+  <dl class="setop-dados">
+    <div><dt>Custo horário da execução</dt><dd>R$ {{ c.custo_horario|num(4) }}</dd></div>
+    <div><dt>Produção da equipe</dt><dd>{{ c.producao|coef if c.producao else extra.producao_formula }} {{ c.unidade }}/h</dd></div>
+    <div><dt>Custo unitário da execução</dt><dd>{% if extra.custo_unit_execucao is not none %}R$ {{ extra.custo_unit_execucao|num(4) }}{% else %}{{ extra.custo_execucao_formula }}{% endif %}</dd></div>
+    {% if extra.fic %}<div><dt>FIC</dt><dd>{{ extra.fic|coef }} (R$ {{ extra.valor_fic|num(4) }})</dd></div>{% endif %}
+    {% if extra.fit %}<div><dt>FIT</dt><dd>{{ extra.fit|coef }} (R$ {{ extra.valor_fit|num(4) }})</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if extra.custo_formula %}
+  <div class="calc-x" data-formula="{{ extra.custo_formula }}">
+    <label>Distância X (km) <input type="number" min="0" step="0.1" inputmode="decimal" placeholder="ex.: 10"></label>
+    <span>Custo unitário: <b data-resultado>—</b></span>
+  </div>
+  {% endif %}
+</article>
+
+<h2>Composição analítica</h2>
+{% set nivel = 0 %}
+{% include "_itens.html" %}
+
+{% if usado_em %}
+<h2>Usada em <small>({{ usado_em|length }})</small></h2>
+<ul class="lista compacta">
+  {% for p in usado_em %}
+  <li class="res"><a class="res-link" href="/c/{{ p.id }}">
+    <span class="res-cab"><span class="cod">{{ p.codigo }}</span></span>
+    <span class="res-desc">{{ p.descricao }}</span>
+    <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>
+    <span class="res-un">{{ p.unidade }}</span>
+    <span class="res-preco">{% if p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

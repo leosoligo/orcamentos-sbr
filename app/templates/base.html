@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f4e79">
+  <title>{% block title %}Consulta Referências{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e79'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>CR</text></svg>">
+  <link rel="stylesheet" href="/static/app.css?v=4">
+  <script src="/static/app.js?v=3" defer></script>
+</head>
+<body>
+  <header class="topo">
+    <a href="/" class="marca">Consulta<b>Referências</b></a>
+    {% set cesta_topo = cesta_atual(request) %}
+    <nav class="menu">
+      <a href="/cesta" title="Cesta / orçamento">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18l-2 12H5z"/><path d="M8 6V4h8v2"/></svg>
+        <span class="menu-txt">Cesta</span> <span id="cesta-n" class="contador">{{ cesta_topo.n if cesta_topo else 0 }}</span>
+      </a>
+      <a href="/importar" title="Importar referências">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
+        <span class="menu-txt">Importar</span>
+      </a>
+    </nav>
+  </header>
+  <main class="conteudo">
+    {% block conteudo %}{% endblock %}
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

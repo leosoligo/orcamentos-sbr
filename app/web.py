@@ -1,0 +1,72 @@
+"""Infraestrutura compartilhada pelas rotas: conexão, templates e filtros."""
+import json
+from pathlib import Path
+
+from fastapi.templating import Jinja2Templates
+
+from app import db
+
+BASE_DIR = Path(__file__).parent
+SOURCE_DIR = BASE_DIR.parent / "Source"
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+
+def get_con():
+    con = db.connect(check_same_thread=False)
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+# ---------------------------------------------------------------- filtros Jinja
+def fmt_num(v, casas=2):
+    if v is None or v == "":
+        return ""
+    s = f"{v:,.{casas}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def fmt_coef(v):
+    """Coeficiente com até 7 casas, sem zeros à direita."""
+    if v is None:
+        return ""
+    s = f"{v:.7f}".rstrip("0").rstrip(".")
+    return s.replace(".", ",")
+
+
+def fmt_ref(r):
+    mes = r["mes_ano"][5:] + "/" + r["mes_ano"][:4]
+    regiao = r["regiao"] if r["base"] == "SETOP" else r["uf"]
+    return f"{r['base']} {regiao.title() if r['base'] == 'SETOP' else regiao} {mes} {'Des.' if r['desonerado'] else 'Não des.'}"
+
+
+def cesta_atual(request):
+    """Cesta ativa deste dispositivo (cookie) para o contador do topo."""
+    con = db.connect()
+    try:
+        return obter_cesta_ativa(con, request, criar=False)
+    finally:
+        con.close()
+
+
+def obter_cesta_ativa(con, request, criar=True):
+    cid = request.cookies.get("cesta_id", "")
+    row = None
+    if cid.isdigit():
+        row = con.execute("SELECT * FROM cesta WHERE id=?", (int(cid),)).fetchone()
+    if not row:
+        row = con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC LIMIT 1").fetchone()
+    if not row and criar:
+        with con:
+            cur = con.execute("INSERT INTO cesta (nome) VALUES ('Orçamento 1')")
+        row = con.execute("SELECT * FROM cesta WHERE id=?", (cur.lastrowid,)).fetchone()
+    if not row:
+        return None
+    n = con.execute("SELECT count(*) FROM cesta_item WHERE cesta_id=?", (row["id"],)).fetchone()[0]
+    return dict(row, n=n)
+
+
+templates.env.filters.update(num=fmt_num, coef=fmt_coef, ref=fmt_ref,
+                             jsonload=lambda s: json.loads(s) if s else {})
+templates.env.globals.update(cesta_atual=cesta_atual)

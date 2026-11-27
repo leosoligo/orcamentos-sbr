@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block conteudo %}
+<form id="busca" class="busca" action="/" method="get" autocomplete="off">
+  <div class="campo-busca">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="search" name="q" value="{{ q }}" placeholder="Código ou descrição (ex.: alvenaria bloco 14, 87292, ED-50701)"
+           autofocus enterkeyhint="search" aria-label="Buscar">
+  </div>
+
+  <div class="filtros">
+    <div class="chips" role="radiogroup" aria-label="Base">
+      {% for v, rotulo in [("", "Todas"), ("SINAPI", "SINAPI"), ("SETOP", "SETOP")] %}
+      <label class="chip"><input type="radio" name="base" value="{{ v }}" {% if base == v %}checked{% endif %}><span>{{ rotulo }}</span></label>
+      {% endfor %}
+    </div>
+    <div class="chips" role="radiogroup" aria-label="Tipo">
+      {% for v, rotulo in [("", "Tudo"), ("C", "Composições"), ("I", "Insumos")] %}
+      <label class="chip"><input type="radio" name="tipo" value="{{ v }}" {% if tipo == v %}checked{% endif %}><span>{{ rotulo }}</span></label>
+      {% endfor %}
+    </div>
+    <details class="mais-filtros" {% if classe or unidade or ref %}open{% endif %}>
+      <summary>Mais filtros</summary>
+      <div class="grade-filtros">
+        <label>Referência
+          <select name="ref">
+            <option value="">Mais recentes</option>
+            {% for r in referencias %}
+            <option value="{{ r.id }}" {% if ref == r.id|string %}selected{% endif %}>{{ r|ref }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Classe / capítulo
+          <select name="classe">
+            <option value="">Todas</option>
+            {% for base, itens in classes|groupby("base") %}
+            <optgroup label="{{ base }}">
+              {% for c in itens %}<option value="{{ c.classe }}" {% if classe == c.classe %}selected{% endif %}>{{ c.classe }} ({{ c.n }})</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Unidade
+          <input name="unidade" value="{{ unidade }}" placeholder="m2, m3, un..." size="6">
+        </label>
+      </div>
+    </details>
+  </div>
+  <input type="hidden" name="pagina" value="1">
+</form>
+
+<section id="resultados" aria-live="polite">
+  {% include "_resultados.html" %}
+</section>
+{% endblock %}

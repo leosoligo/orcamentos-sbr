@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ i.codigo }} · {{ ref.base }}{% endblock %}
+{% block conteudo %}
+<a href="javascript:history.back()" class="voltar">‹ Voltar</a>
+
+<article class="cartao cabecalho">
+  <div class="res-cab">
+    <span class="tag tag-{{ ref.base|lower }}">{{ ref.base }}</span>
+    <span class="tag tag-tipo">Insumo</span>
+    <span class="cod grande">{{ i.codigo }}</span>
+    <span class="ref-info">{{ ref|ref }}</span>
+  </div>
+  <h1>{{ i.descricao }}</h1>
+  <p class="caminho">{{ i.classe or "" }}{% if i.origem %} · {{ i.origem|title }}{% endif %}</p>
+  <div class="preco-linha">
+    <div><span class="rotulo">Unidade</span><span class="valor">{{ i.unidade }}</span></div>
+    <div><span class="rotulo">Preço</span><span class="valor destaque">R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}</span></div>
+    <div class="acoes">
+      <button type="button" class="btn" data-copy="{{ i.codigo }}&#9;{{ i.descricao }}&#9;{{ i.unidade }}&#9;{{ i.preco|num }}&#9;{{ ref.base }}">Copiar</button>
+      <button type="button" class="btn" data-cesta="I:{{ i.id }}">+ Cesta</button>
+      <button type="button" class="btn estrela" data-favorito="I:{{ i.id }}" aria-pressed="{{ 'true' if favorito else 'false' }}" title="Favorito">★</button>
+    </div>
+  </div>
+  {% if ref.base == "SETOP" %}<p class="nota">A SETOP não publica tabela de insumos: o preço vem das composições que usam este insumo{% if i.classe in ("EQUIPAMENTO", "MAO DE OBRA") %} (valor por hora){% endif %}.</p>{% endif %}
+</article>
+
+{% if familia|length > 1 %}
+<h2>Família de insumos</h2>
+<table class="itens">
+  <thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Coef. repr.</th><th class="n">Preço</th><th>Categoria</th></tr></thead>
+  <tbody>
+  {% for f in familia %}
+    <tr {% if f.representado == i.codigo %}class="atual"{% endif %}>
+      <td class="cod">{% if f.insumo_id %}<a href="/i/{{ f.insumo_id }}">{{ f.representado }}</a>{% else %}{{ f.representado }}{% endif %}</td>
+      <td class="desc">{{ f.descricao }}</td>
+      <td class="un" data-label="Un">{{ f.unidade }}</td>
+      <td class="n" data-label="Coef.">{{ f.coeficiente|coef }}</td>
+      <td class="n" data-label="Preço">{{ f.preco|num }}</td>
+      <td data-label="">{{ f.categoria|title }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Usado em <small>({{ usado_em|length }}{% if usado_em|length == 300 %}+{% endif %})</small></h2>
+{% if usado_em %}
+<ul class="lista compacta">
+  {% for p in usado_em %}
+  <li class="res"><a class="res-link" href="/c/{{ p.id }}">
+    <span class="res-cab"><span class="cod">{{ p.codigo }}</span></span>
+    <span class="res-desc">{{ p.descricao }}</span>
+    <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>
+    <span class="res-un">{{ p.unidade }}</span>
+    <span class="res-preco">{% if p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}<p class="nota">Não é usado em nenhuma composição desta referência.</p>{% endif %}
+{% endblock %}

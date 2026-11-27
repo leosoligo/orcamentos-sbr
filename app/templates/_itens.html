@@ -1,0 +1,47 @@
+{% set por_hora = ("Equipamento", "Mão-de-Obra") %}
+<div class="grupos nivel-{{ nivel|default(0) }}">
+{% for nome, itens in grupos.items() %}
+  {% set ns = namespace(total=0) %}
+  {% for it in itens %}{% set ns.total = ns.total + (it.custo or 0) %}{% endfor %}
+  <section class="grupo">
+    <h3>{{ nome }} <span class="grupo-total">{% if nome in por_hora %}R$ {{ ns.total|num(4) }}/h{% else %}R$ {{ ns.total|num }}{% endif %}</span></h3>
+    {% if nome in por_hora %}<p class="nota">Valores por hora. Custo unitário da execução = custo horário ÷ produção da equipe.</p>{% endif %}
+    <table class="itens">
+      <thead><tr>
+        <th>Código</th><th>Descrição</th><th>Un</th>
+        <th class="n">{{ "Qtd" if nome in por_hora else "Coef." }}</th>
+        <th class="n">{{ "R$/h" if nome in por_hora else "Preço unit." }}</th>
+        <th class="n">{{ "Custo horário" if nome in por_hora else "Total" }}</th>
+      </tr></thead>
+      <tbody>
+      {% for it in itens %}
+        {% set ex = it.extra|jsonload %}
+        <tr>
+          <td class="cod" data-label="">
+            {% if it.comp_id %}
+              <button type="button" class="expandir" data-expand="/c/{{ it.comp_id }}/itens?nivel={{ (nivel|default(0)) + 1 }}" aria-expanded="false" title="Ver itens desta composição">▸</button>
+              <a href="/c/{{ it.comp_id }}">{{ it.codigo }}</a>
+            {% elif it.insumo_id %}<a href="/i/{{ it.insumo_id }}">{{ it.codigo }}</a>
+            {% else %}{{ it.codigo }}{% endif %}
+          </td>
+          <td class="desc">{{ it.descricao }}
+            {% if ex %}<small class="det">
+              {% if nome == "Equipamento" %}Utilização prod. {{ ex.ut_prod|coef }} · improd. {{ ex.ut_improd|coef }} · R$/h improd. {{ ex.vl_hr_improd|num(4) }}
+              {% elif nome == "Mão-de-Obra" %}Encargos {{ ex.encargos|num }}%{% if ex.nr_salarios %} · {{ ex.nr_salarios|coef }} salários{% endif %}
+              {% elif ex.formula %}Fórmula {{ ex.formula }} · X1 {{ ex.x1|coef }} · X2 {{ ex.x2|coef }} · dens. {{ ex.densidade|coef }}{% endif %}
+            </small>{% endif %}
+            {% if it.origem and it.origem != "COEFICIENTE DE REPRESENTATIVIDADE" %}<small class="det">{{ it.origem|title }}</small>{% endif %}
+          </td>
+          <td class="un" data-label="Un">{{ it.unidade }}</td>
+          <td class="n" data-label="{{ 'Qtd' if nome in por_hora else 'Coef.' }}">{{ it.coeficiente|coef }}</td>
+          <td class="n" data-label="{{ 'R$/h' if nome in por_hora else 'Unit.' }}">{{ it.preco_unit|num(4 if nome in por_hora else 2) }}</td>
+          <td class="n forte" data-label="Total">{{ it.custo|num(4 if nome in por_hora else 2) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% else %}
+  <p class="nota">Sem itens publicados.</p>
+{% endfor %}
+</div>

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Importar · Consulta Referências{% endblock %}
+{% block conteudo %}
+<h1>Importar referências</h1>
+
+<section class="cartao" id="status-importacao" data-rodando="{{ 'true' if status.rodando else 'false' }}">
+  {% if status.rodando or status.log %}
+  <h3>{{ "Importando…" if status.rodando else "Última importação" }}</h3>
+  <pre class="log">{{ status.log|join("\n") }}</pre>
+  {% else %}
+  <p class="nota">Nenhuma importação nesta sessão do servidor.</p>
+  {% endif %}
+</section>
+
+<h2>Referências carregadas</h2>
+<table class="itens">
+  <thead><tr><th>Referência</th><th>Localidade</th><th class="n">Composições</th><th class="n">Insumos</th><th>Importado em</th><th></th></tr></thead>
+  <tbody>
+  {% for r in refs %}
+    <tr>
+      <td class="cod">{{ r|ref }}</td>
+      <td data-label="Localidade">{{ r.regiao }}</td>
+      <td class="n" data-label="Composições">{{ r.n_comp }}</td>
+      <td class="n" data-label="Insumos">{{ r.n_ins }}</td>
+      <td data-label="Importado em">{{ r.importado_em }}</td>
+      <td><form method="post" action="/referencia/{{ r.id }}/excluir" onsubmit="return confirm('Excluir {{ r|ref }}?')">
+        <button class="btn-mini perigo" title="Excluir referência">✕</button></form></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6">Nenhuma referência importada.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Pastas disponíveis em <code>Source/</code></h2>
+<p class="nota">Para um mês ou estado novo: baixe as planilhas e coloque numa subpasta de <code>Source/</code>.
+  <b>SINAPI:</b> arquivos <code>SINAPI_Preco_Ref_Insumos_*.xlsx</code>, <code>*Composicoes_Analitico*.xlsx</code> (e opcionalmente sintético e família).
+  <b>SETOP:</b> <code>*_XLS_SERVICOS.xlsx</code> e <code>*_XLS_COMPOSICAO.xlsx</code>.
+  Reimportar a mesma referência substitui a anterior.</p>
+<ul class="lista">
+  {% for p in pastas %}
+  <li class="res linha-importar">
+    <div class="res-link">
+      <span class="res-cab"><span class="tag tag-{{ p.base|lower }}">{{ p.base }}</span><span class="cod">{{ p.nome }}</span></span>
+      <span class="res-desc">{{ p.info }}</span>
+    </div>
+    <form method="post" action="/importar" class="form-importar">
+      <input type="hidden" name="pasta" value="{{ p.nome }}">
+      <button class="btn" {% if status.rodando %}disabled{% endif %}>Importar</button>
+    </form>
+  </li>
+  {% else %}
+  <li class="nota">Nenhuma pasta reconhecida.</li>
+  {% endfor %}
+</ul>
+
+<h2>Cadernos técnicos SINAPI</h2>
+<div class="cartao linha-cadernos">
+  <span>{{ n_cad }} composições indexadas em <code>Source/Cadernos Técnicos</code>.</span>
+  <form method="post" action="/importar/cadernos"><button class="btn" {% if status.rodando %}disabled{% endif %}>Reindexar cadernos</button></form>
+</div>
+<p class="nota">Reindexe depois de importar um SINAPI novo ou trocar os PDFs (leva cerca de 25 s).</p>
+{% endblock %}
