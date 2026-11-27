@@ -17,7 +17,7 @@
     <div><span class="rotulo">Preço</span><span class="valor destaque">R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}</span></div>
     <div class="acoes">
       <button type="button" class="btn" data-copy="{{ i.codigo }}&#9;{{ i.descricao }}&#9;{{ i.unidade }}&#9;{{ i.preco|num }}&#9;{{ ref.base }}">Copiar</button>
-      <button type="button" class="btn" data-cesta="I:{{ i.id }}">+ Cesta</button>
+      <button type="button" class="btn" data-cesta="I:{{ i.id }}">+ Orçamento</button>
       <button type="button" class="btn estrela" data-favorito="I:{{ i.id }}" aria-pressed="{{ 'true' if favorito else 'false' }}" title="Favorito">★</button>
     </div>
   </div>

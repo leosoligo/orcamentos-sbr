@@ -178,3 +178,40 @@ As cestas criadas pelo Claude aparecem no site (PC e celular) e vice-versa.
 - **Registrado** em `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`; há um backup `.bak-AAAAMMDD-HHMMSS` na mesma pasta.
 - **Pendente:** reiniciar o Claude Desktop e testar um orçamento real.
 - **Excel gerado pelo MCP:** fica em `Orcamentos/` dentro do projeto, que sincroniza pelo OneDrive.
+
+---
+
+## 10. Fase 6 — Tema claro/escuro e Orçamentos salvos (proposta, aguardando aprovação)
+
+### 10.1 Situação atual
+- O tema escuro já existe, mas só segue o sistema (`prefers-color-scheme`); não há como escolher.
+- Já existem várias "cestas" salvas no banco (nome, BDI, itens, Excel), mas a página inicial é a busca e a lista de cestas é só um `<select>` dentro da página da cesta.
+
+### 10.2 Entregas
+**A. Seletor de tema (pequeno)**
+- Botão no cabeçalho alternando **Automático → Claro → Escuro** (ícone sol/lua), salvo em `localStorage`.
+- Script mínimo no `<head>` aplica `data-tema` antes de renderizar (sem piscar).
+- `app.css`: o bloco escuro passa a valer para `[data-tema=escuro]` e, em modo automático, para `prefers-color-scheme: dark`. Cores atuais mantidas.
+
+**B. Orçamentos salvos, estilo Orçafascio (principal)**
+- "Cesta" passa a se chamar **Orçamento** na interface. Os dados já salvos são preservados (mesma tabela).
+- **Nova página inicial `/` = lista de orçamentos**: tabela/cartões com nome, obra/cliente, nº de itens, total com BDI, atualizado em, status; filtro por texto; ordenação por mais recente; botões **+ Novo orçamento**, **Abrir**, **Duplicar**, **Excluir**, **Excel**.
+- A busca atual vai para `/pesquisa` (link "Pesquisar" no menu). Rotas antigas (`/cesta`, `/cesta?id=`) redirecionam para o orçamento correspondente.
+- **Orçamento ativo:** o nome do orçamento ativo aparece no cabeçalho; os botões "+" da busca continuam adicionando a ele, e dá para trocar de orçamento sem sair da busca.
+- Página do orçamento: cabeçalho com nome, obra/cliente, BDI, status (Em elaboração / Enviado / Aprovado) e observações; tabela de itens como hoje.
+- Banco: migração aditiva em `cesta` (colunas `cliente`, `obs`, `status`), feita em `init_db`, sem apagar nada. Backup do `referencias.db` antes de aplicar.
+
+**C. Opcional (decidir): tela dividida ao estilo Orçafascio**
+- No notebook, o orçamento abre com um painel lateral "Buscar e adicionar" (mesma busca ao vivo), para montar sem trocar de página. No celular fica uma aba/alternância.
+- É a parte mais trabalhosa; pode ficar para uma Fase 7.
+
+### 10.3 Arquivos afetados
+`app/db.py` (migração), `app/orcamento.py` (duplicar, listar com totais), `app/usuario.py` e `app/main.py` (rotas, redirecionamentos), `app/templates/` (`base.html`, nova `orcamentos.html`, `cesta.html`→orçamento, `index.html`→pesquisa), `app/static/app.css` e `app.js` (tema, lista, versão `?v=`). O servidor MCP e o Excel não mudam.
+
+### 10.4 Verificação
+Preview no navegador (claro/escuro, desktop e celular), criar/duplicar/excluir/abrir orçamento, conferir que o total da lista bate com o Excel e que os orçamentos já existentes continuam abrindo; reiniciar o servidor e testar o link público com login.
+
+### 10.5 Decisões para aprovar
+1. A lista de orçamentos vira a página inicial e a busca vai para `/pesquisa`? (recomendado: sim)
+2. Campos extras do orçamento: obra/cliente, status e observações — manter os três? (recomendado: sim)
+3. Incluir a tela dividida (C) agora ou deixar para depois? (recomendado: depois)

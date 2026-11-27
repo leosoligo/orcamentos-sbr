@@ -162,6 +162,13 @@ def connect(path: Path = DB_PATH, check_same_thread=True) -> sqlite3.Connection:
 
 def init_db(con: sqlite3.Connection) -> None:
     con.executescript(SCHEMA)
+    # migração aditiva: dados do orçamento (antes "cesta")
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cesta)")}
+    for col, ddl in (("cliente", "TEXT NOT NULL DEFAULT ''"), ("obs", "TEXT NOT NULL DEFAULT ''"),
+                     ("status", "TEXT NOT NULL DEFAULT 'Em elaboração'")):
+        if col not in cols:
+            con.execute(f"ALTER TABLE cesta ADD COLUMN {col} {ddl}")
+    con.commit()
 
 
 def nova_referencia(con, base, uf, regiao, mes_ano, desonerado, info=None) -> int:

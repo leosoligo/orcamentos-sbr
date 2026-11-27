@@ -67,6 +67,13 @@ def obter_cesta_ativa(con, request, criar=True):
     return dict(row, n=n)
 
 
-templates.env.filters.update(num=fmt_num, coef=fmt_coef, ref=fmt_ref,
+def fmt_datahora(s):
+    """'2026-11-27 13:40:00' -> '27/11/2026 13:40'"""
+    if not s or len(s) < 16:
+        return s or ""
+    return f"{s[8:10]}/{s[5:7]}/{s[:4]} {s[11:16]}"
+
+
+templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, ref=fmt_ref,
                              jsonload=lambda s: json.loads(s) if s else {})
 templates.env.globals.update(cesta_atual=cesta_atual)

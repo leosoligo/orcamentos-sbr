@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Orçamentos · Consulta Referências{% endblock %}
+{% block conteudo %}
+<div class="orc-topo">
+  <h1>Orçamentos</h1>
+  <input type="search" id="orc-filtro" class="orc-filtro" placeholder="Filtrar por nome, obra ou cliente" aria-label="Filtrar orçamentos">
+  <details class="orc-novo">
+    <summary class="btn primario">+ Novo orçamento</summary>
+    <form method="post" action="/cesta/nova" class="cartao orc-form">
+      <label>Nome <input name="nome" placeholder="Ex.: Reforma E.M. Emília Rios" autofocus></label>
+      <label>Obra / cliente <input name="cliente" placeholder="Opcional"></label>
+      <label>BDI (%) <input name="bdi" inputmode="decimal" placeholder="0"></label>
+      <button class="btn primario">Criar e abrir</button>
+    </form>
+  </details>
+</div>
+
+{% if orcamentos %}
+<div class="orc-lista" id="orc-lista">
+  {% for o in orcamentos %}
+  <article class="cartao orc" data-busca="{{ (o.nome ~ ' ' ~ o.cliente)|lower }}">
+    <div class="orc-info">
+      <a class="orc-nome" href="/orcamento?id={{ o.id }}">{{ o.nome }}</a>
+      {% if o.id == ativa_id %}<span class="tag tag-ativo">ativo</span>{% endif %}
+      <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>
+      {% if o.cliente %}<small>{{ o.cliente }}</small>{% endif %}
+      <small>{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · atualizado {{ o.atualizado_em|datahora }}</small>
+    </div>
+    <div class="orc-total"><small>Total com BDI</small><b>R$ {{ o.total_com|num }}</b></div>
+    <div class="orc-acoes">
+      <a class="btn" href="/orcamento?id={{ o.id }}">Abrir</a>
+      <form method="post" action="/cesta/{{ o.id }}/duplicar"><button class="btn" title="Duplicar">Duplicar</button></form>
+      <a class="btn" href="/cesta/{{ o.id }}/excel" title="Exportar Excel">Excel</a>
+      <form method="post" action="/cesta/{{ o.id }}/excluir" onsubmit="return confirm('Excluir o orçamento “{{ o.nome|e }}” e todos os itens?')">
+        <button class="btn perigo" title="Excluir">Excluir</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<p class="vazio" id="orc-vazio" hidden>Nenhum orçamento encontrado.</p>
+{% else %}
+<p class="vazio">Nenhum orçamento ainda. Clique em <b>+ Novo orçamento</b> para começar.</p>
+{% endif %}
+{% endblock %}

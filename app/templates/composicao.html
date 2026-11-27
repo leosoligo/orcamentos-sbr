@@ -20,7 +20,7 @@
     </div>
     <div class="acoes">
       <button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>
-      <button type="button" class="btn" data-cesta="C:{{ c.id }}">+ Cesta</button>
+      <button type="button" class="btn" data-cesta="C:{{ c.id }}">+ Orçamento</button>
       {% if cadernos %}
       <a class="btn" href="/caderno/{{ cadernos[0].arquivo|urlencode }}#page={{ cadernos[0].pagina }}" target="_blank" rel="noopener">📘 Caderno técnico</a>
       {% endif %}

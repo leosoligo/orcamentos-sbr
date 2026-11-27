@@ -46,7 +46,7 @@ def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina):
 
 
 # ---------------------------------------------------------------- rotas
-@app.get("/", response_class=HTMLResponse)
+@app.get("/pesquisa", response_class=HTMLResponse)
 def index(request: Request, q: str = "", base: str = "", ref: str = "", tipo: str = "", unidade: str = "",
           classe: str = "", pagina: int = 1, con=Depends(get_con)):
     ctx = _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina)

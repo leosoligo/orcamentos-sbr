@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block conteudo %}
-<form id="busca" class="busca" action="/" method="get" autocomplete="off">
+<form id="busca" class="busca" action="/pesquisa" method="get" autocomplete="off">
   <div class="campo-busca">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input type="search" name="q" value="{{ q }}" placeholder="Código ou descrição (ex.: alvenaria bloco 14, 87292, ED-50701)"

@@ -24,7 +24,7 @@
       try {
         const r = await fetch("/buscar?" + qs, { signal: ctrl.signal });
         alvo.innerHTML = await r.text();
-        history.replaceState(null, "", qs ? "/?" + qs : "/");
+        history.replaceState(null, "", qs ? "/pesquisa?" + qs : "/pesquisa");
       } catch (e) { if (e.name !== "AbortError") console.error(e); }
     };
 
@@ -201,5 +201,38 @@
     tr.after(sub);
     const r = await fetch(b.dataset.expand);
     sub.firstElementChild.innerHTML = r.ok ? await r.text() : "<small>Erro ao carregar</small>";
+  });
+})();
+
+// ---------- tema: automático -> claro -> escuro
+(() => {
+  const btn = document.getElementById("tema");
+  if (!btn) return;
+  const ordem = ["auto", "claro", "escuro"], rot = { auto: "Auto", claro: "Claro", escuro: "Escuro" };
+  const ler = () => { try { return localStorage.getItem("tema") || "auto"; } catch (e) { return "auto"; } };
+  const aplicar = (t) => {
+    if (t === "auto") delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
+    document.getElementById("tema-txt").textContent = rot[t];
+    btn.title = "Tema: " + rot[t].toLowerCase();
+  };
+  aplicar(ler());
+  btn.addEventListener("click", () => {
+    const t = ordem[(ordem.indexOf(ler()) + 1) % 3];
+    try { localStorage.setItem("tema", t); } catch (e) {}
+    aplicar(t);
+  });
+})();
+
+// ---------- lista de orçamentos: filtro por texto
+(() => {
+  const campo = document.getElementById("orc-filtro");
+  if (!campo) return;
+  const cartoes = [...document.querySelectorAll(".orc")];
+  campo.addEventListener("input", () => {
+    const q = campo.value.trim().toLowerCase();
+    let vis = 0;
+    for (const c of cartoes) { const ok = !q || c.dataset.busca.includes(q); c.hidden = !ok; vis += ok; }
+    const v = document.getElementById("orc-vazio");
+    if (v) v.hidden = vis > 0;
   });
 })();

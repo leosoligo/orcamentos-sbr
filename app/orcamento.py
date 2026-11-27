@@ -115,3 +115,30 @@ def gerar_excel(con, cesta_id):
     nome = unicodedata.normalize("NFKD", cesta["nome"]).encode("ascii", "ignore").decode()
     nome = re.sub(r"[^\w\- ]", "", nome).strip() or "orcamento"
     return buf.getvalue(), f"{nome}.xlsx"
+
+
+STATUS = ("Em elaboração", "Enviado", "Aprovado")
+
+
+def listar(con):
+    """Orçamentos (mais recentes primeiro) com nº de itens e totais."""
+    saida = []
+    for c in con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC, id DESC").fetchall():
+        itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=?", (c["id"],)).fetchall()
+        _, sem, com = totais(c["bdi"], itens)
+        saida.append(dict(c, n=len(itens), total_sem=sem, total_com=com))
+    return saida
+
+
+def duplicar(con, cesta_id):
+    """Cópia do orçamento e dos itens; retorna o id novo."""
+    c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+    if not c:
+        raise KeyError(cesta_id)
+    cur = con.execute("INSERT INTO cesta (nome, bdi, cliente, obs, status) VALUES (?,?,?,?,?)",
+                      (f"{c['nome']} (cópia)", c["bdi"], c["cliente"], c["obs"], STATUS[0]))
+    novo = cur.lastrowid
+    con.execute("""INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia)
+                   SELECT ?, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia
+                   FROM cesta_item WHERE cesta_id=?""", (novo, cesta_id))
+    return novo

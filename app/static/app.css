@@ -6,8 +6,16 @@
   --sombra: 0 1px 2px rgba(16, 24, 40, .06);
   color-scheme: light;
 }
+:root[data-tema="claro"] { color-scheme: light; }
+:root[data-tema="escuro"] {
+    --bg: #11161c; --sup: #19212a; --sup2: #222c37; --borda: #2e3a47;
+    --txt: #e6ebf0; --txt2: #9aa7b4; --pri: #5b9bd5; --pri-txt: #0b1220;
+    --sinapi: #4cc79a; --setop: #f0a650; --mark: #6b5a12; --mark-txt: #fff6c9;
+    --sombra: none;
+    color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-tema="claro"]):not([data-tema="escuro"]) {
     --bg: #11161c; --sup: #19212a; --sup2: #222c37; --borda: #2e3a47;
     --txt: #e6ebf0; --txt2: #9aa7b4; --pri: #5b9bd5; --pri-txt: #0b1220;
     --sinapi: #4cc79a; --setop: #f0a650; --mark: #6b5a12; --mark-txt: #fff6c9;
@@ -188,6 +196,8 @@ kbd { border: 1px solid var(--borda); border-radius: 4px; padding: 0 5px; font-s
 /* ---------- Fase 4: menu, cesta, favoritos, cadernos, importação */
 .menu { margin-left: auto; display: flex; gap: 4px; }
 .menu a { color: var(--pri-txt); display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: .9rem; }
+.menu button { background: none; border: 0; cursor: pointer; font: inherit; color: var(--pri-txt); display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: .9rem; }
+.menu button:hover { background: rgba(255, 255, 255, .14); }
 .menu a:hover { background: rgba(255, 255, 255, .14); text-decoration: none; }
 .contador { background: rgba(255, 255, 255, .22); border-radius: 999px; padding: 0 7px; font-size: .78rem; font-weight: 700; min-width: 20px; text-align: center; }
 @media (max-width: 520px) { .menu-txt { display: none; } }
@@ -241,3 +251,34 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 .cadernos a { font-weight: 600; }
 .cadernos-nenhum, .cadernos-relacionado { background: var(--sup2); border-color: var(--borda); }
 .cadernos-nenhum span, .cadernos-relacionado span { color: var(--txt2); }
+
+/* ---------- orçamentos (lista) */
+.orc-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 12px; }
+.orc-topo h1 { margin: 0 8px 0 0; }
+.orc-filtro { flex: 1; min-width: 180px; max-width: 360px; padding: 9px 12px; border: 1px solid var(--borda); border-radius: 10px; background: var(--sup); color: var(--txt); font: inherit; }
+.orc-novo { margin-left: auto; position: relative; }
+.orc-novo summary { list-style: none; cursor: pointer; display: inline-block; }
+.orc-novo summary::-webkit-details-marker { display: none; }
+.orc-form { position: absolute; right: 0; top: 44px; z-index: 6; width: min(340px, 92vw); display: grid; gap: 10px; }
+.orc-form label, .cesta-meta label { display: grid; gap: 4px; font-size: .85rem; color: var(--txt2); }
+.orc-form input, .cesta-meta input, .cesta-meta select, .cesta-meta textarea, .cesta-escolha select {
+  padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; width: 100%;
+}
+.orc-lista { display: grid; gap: 10px; }
+.orc { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.orc-info { flex: 1; min-width: 220px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.orc-info small { flex-basis: 100%; }
+.orc-nome { font-weight: 600; font-size: 1.02rem; }
+.orc-total { text-align: right; display: grid; }
+.orc-total b { font-size: 1.1rem; color: var(--pri); }
+.orc-acoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.orc-acoes form { margin: 0; }
+.tag-ativo { background: var(--pri); color: var(--pri-txt); }
+.tag-status { background: var(--sup2); color: var(--txt2); border: 1px solid var(--borda); }
+.tag-status[data-status="Enviado"] { color: var(--setop); }
+.tag-status[data-status="Aprovado"] { color: var(--sinapi); }
+.voltar { font-size: .9rem; }
+.cesta-meta { display: grid; grid-template-columns: 1fr 200px; gap: 10px 12px; margin: 10px 0 14px; }
+.cesta-meta .meta-obs { grid-column: 1 / -1; }
+.cesta-meta textarea { resize: vertical; }
+@media (max-width: 520px) { .cesta-meta { grid-template-columns: 1fr; } .orc-total { text-align: left; } }

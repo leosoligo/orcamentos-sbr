@@ -40,7 +40,19 @@ def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form
     return _com_cookie(JSONResponse(dict(n=cesta["n"] + 1, nome=cesta["nome"])), cesta["id"])
 
 
-@router.get("/cesta", response_class=HTMLResponse)
+@router.get("/", response_class=HTMLResponse)
+def lista_orcamentos(request: Request, con=Depends(get_con)):
+    ativa = obter_cesta_ativa(con, request, criar=False)
+    return templates.TemplateResponse(request, "orcamentos.html", dict(
+        orcamentos=orcamento.listar(con), ativa_id=ativa["id"] if ativa else None))
+
+
+@router.get("/cesta")
+def cesta_antiga(id: int | None = None):
+    return RedirectResponse(f"/orcamento?id={id}" if id else "/orcamento", status_code=303)
+
+
+@router.get("/orcamento", response_class=HTMLResponse)
 def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
     cesta = None
     if id:
@@ -50,23 +62,47 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
     cestas = con.execute(
         """SELECT c.*, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
            FROM cesta c ORDER BY c.atualizado_em DESC""").fetchall()
-    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=itens, cestas=cestas))
+    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=itens, cestas=cestas,
+                                                                  status_lista=orcamento.STATUS))
     return _com_cookie(resp, cesta["id"])
 
 
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), con=Depends(get_con)):
+def cesta_nova(nome: str = Form(""), cliente: str = Form(""), bdi: str = Form(""), con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
-        cur = con.execute("INSERT INTO cesta (nome) VALUES (?)", (nome.strip() or f"Orçamento {n + 1}",))
-    return _com_cookie(RedirectResponse(f"/cesta?id={cur.lastrowid}", status_code=303), cur.lastrowid)
+        cur = con.execute("INSERT INTO cesta (nome, cliente, bdi) VALUES (?,?,?)",
+                          (nome.strip() or f"Orçamento {n + 1}", cliente.strip(), _num_form(bdi) or 0))
+    return _com_cookie(RedirectResponse(f"/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
+
+
+@router.post("/cesta/{cesta_id}/duplicar")
+def cesta_duplicar(cesta_id: int, con=Depends(get_con)):
+    try:
+        with con:
+            novo = orcamento.duplicar(con, cesta_id)
+    except KeyError:
+        raise HTTPException(404)
+    return _com_cookie(RedirectResponse(f"/orcamento?id={novo}", status_code=303), novo)
+
+
+@router.post("/cesta/{cesta_id}/ativar")
+def cesta_ativar(cesta_id: int):
+    return _com_cookie(RedirectResponse(f"/orcamento?id={cesta_id}", status_code=303), cesta_id)
 
 
 @router.post("/cesta/{cesta_id}/editar")
-def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), con=Depends(get_con)):
+def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), cliente: str = Form(None),
+                 obs: str = Form(None), status: str = Form(None), con=Depends(get_con)):
     with con:
         if nome is not None and nome.strip():
             con.execute("UPDATE cesta SET nome=? WHERE id=?", (nome.strip(), cesta_id))
+        if cliente is not None:
+            con.execute("UPDATE cesta SET cliente=? WHERE id=?", (cliente.strip(), cesta_id))
+        if obs is not None:
+            con.execute("UPDATE cesta SET obs=? WHERE id=?", (obs.strip(), cesta_id))
+        if status in orcamento.STATUS:
+            con.execute("UPDATE cesta SET status=? WHERE id=?", (status, cesta_id))
         if bdi is not None:
             con.execute("UPDATE cesta SET bdi=? WHERE id=?", (_num_form(bdi) or 0, cesta_id))
         orcamento.tocar(con, cesta_id)
@@ -77,7 +113,7 @@ def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), c
 def cesta_excluir(cesta_id: int, con=Depends(get_con)):
     with con:
         con.execute("DELETE FROM cesta WHERE id=?", (cesta_id,))
-    resp = RedirectResponse("/cesta", status_code=303)
+    resp = RedirectResponse("/", status_code=303)
     resp.delete_cookie("cesta_id")
     return resp
 
