@@ -8,10 +8,11 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import db, search, usuario
+from app import auth, db, search, usuario
 from app.web import BASE_DIR, get_con, templates
 
 app = FastAPI(title="Consulta Referências", docs_url=None, redoc_url=None)
+app.middleware("http")(auth.middleware)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(usuario.router)
 
