@@ -164,7 +164,7 @@ def init_db(con: sqlite3.Connection) -> None:
     con.executescript(SCHEMA)
     # migração aditiva: dados do orçamento (antes "cesta")
     cols = {r["name"] for r in con.execute("PRAGMA table_info(cesta)")}
-    for col, ddl in (("cliente", "TEXT NOT NULL DEFAULT ''"), ("obs", "TEXT NOT NULL DEFAULT ''"),
+    for col, ddl in (("os", "TEXT NOT NULL DEFAULT ''"), ("obs", "TEXT NOT NULL DEFAULT ''"),
                      ("status", "TEXT NOT NULL DEFAULT 'Em elaboração'")):
         if col not in cols:
             con.execute(f"ALTER TABLE cesta ADD COLUMN {col} {ddl}")

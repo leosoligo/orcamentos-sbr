@@ -135,8 +135,8 @@ def duplicar(con, cesta_id):
     c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
     if not c:
         raise KeyError(cesta_id)
-    cur = con.execute("INSERT INTO cesta (nome, bdi, cliente, obs, status) VALUES (?,?,?,?,?)",
-                      (f"{c['nome']} (cópia)", c["bdi"], c["cliente"], c["obs"], STATUS[0]))
+    cur = con.execute("INSERT INTO cesta (nome, bdi, os, obs, status) VALUES (?,?,?,?,?)",
+                      (f"{c['nome']} (cópia)", c["bdi"], c["os"], c["obs"], STATUS[0]))
     novo = cur.lastrowid
     con.execute("""INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia)
                    SELECT ?, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia

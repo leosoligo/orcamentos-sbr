@@ -68,11 +68,11 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
 
 
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), cliente: str = Form(""), bdi: str = Form(""), con=Depends(get_con)):
+def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
-        cur = con.execute("INSERT INTO cesta (nome, cliente, bdi) VALUES (?,?,?)",
-                          (nome.strip() or f"Orçamento {n + 1}", cliente.strip(), _num_form(bdi) or 0))
+        cur = con.execute("INSERT INTO cesta (nome, os, bdi) VALUES (?,?,?)",
+                          (nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0))
     return _com_cookie(RedirectResponse(f"/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
 
 
@@ -92,13 +92,13 @@ def cesta_ativar(cesta_id: int):
 
 
 @router.post("/cesta/{cesta_id}/editar")
-def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), cliente: str = Form(None),
+def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), os: str = Form(None),
                  obs: str = Form(None), status: str = Form(None), con=Depends(get_con)):
     with con:
         if nome is not None and nome.strip():
             con.execute("UPDATE cesta SET nome=? WHERE id=?", (nome.strip(), cesta_id))
-        if cliente is not None:
-            con.execute("UPDATE cesta SET cliente=? WHERE id=?", (cliente.strip(), cesta_id))
+        if os is not None:
+            con.execute("UPDATE cesta SET os=? WHERE id=?", (os.strip(), cesta_id))
         if obs is not None:
             con.execute("UPDATE cesta SET obs=? WHERE id=?", (obs.strip(), cesta_id))
         if status in orcamento.STATUS:

@@ -18,8 +18,8 @@
     </label>
   </div>
   <div class="cesta-meta">
-    <label>Obra / cliente
-      <input name="cliente" value="{{ cesta.cliente }}" placeholder="Opcional" data-salvar="/cesta/{{ cesta.id }}/editar">
+    <label>Nº da ordem de serviço
+      <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" data-salvar="/cesta/{{ cesta.id }}/editar">
     </label>
     <label>Status
       <select name="status" data-salvar="/cesta/{{ cesta.id }}/editar">

@@ -3,12 +3,12 @@
 {% block conteudo %}
 <div class="orc-topo">
   <h1>Orçamentos</h1>
-  <input type="search" id="orc-filtro" class="orc-filtro" placeholder="Filtrar por nome, obra ou cliente" aria-label="Filtrar orçamentos">
+  <input type="search" id="orc-filtro" class="orc-filtro" placeholder="Filtrar por nome ou nº da OS" aria-label="Filtrar orçamentos">
   <details class="orc-novo">
     <summary class="btn primario">+ Novo orçamento</summary>
     <form method="post" action="/cesta/nova" class="cartao orc-form">
       <label>Nome <input name="nome" placeholder="Ex.: Reforma E.M. Emília Rios" autofocus></label>
-      <label>Obra / cliente <input name="cliente" placeholder="Opcional"></label>
+      <label>Nº da ordem de serviço <input name="os" placeholder="Opcional"></label>
       <label>BDI (%) <input name="bdi" inputmode="decimal" placeholder="0"></label>
       <button class="btn primario">Criar e abrir</button>
     </form>
@@ -18,12 +18,12 @@
 {% if orcamentos %}
 <div class="orc-lista" id="orc-lista">
   {% for o in orcamentos %}
-  <article class="cartao orc" data-busca="{{ (o.nome ~ ' ' ~ o.cliente)|lower }}">
+  <article class="cartao orc" data-busca="{{ (o.nome ~ ' ' ~ o.os)|lower }}">
     <div class="orc-info">
       <a class="orc-nome" href="/orcamento?id={{ o.id }}">{{ o.nome }}</a>
       {% if o.id == ativa_id %}<span class="tag tag-ativo">ativo</span>{% endif %}
       <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>
-      {% if o.cliente %}<small>{{ o.cliente }}</small>{% endif %}
+      {% if o.os %}<small>OS {{ o.os }}</small>{% endif %}
       <small>{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · atualizado {{ o.atualizado_em|datahora }}</small>
     </div>
     <div class="orc-total"><small>Total com BDI</small><b>R$ {{ o.total_com|num }}</b></div>
