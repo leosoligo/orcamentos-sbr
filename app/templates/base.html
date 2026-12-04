@@ -7,8 +7,8 @@
   <title>{% block title %}Consulta Referências{% endblock %}</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e79'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>CR</text></svg>">
   <script>window.B="{{ B }}";try{var t=localStorage.getItem("tema");if(t==="claro"||t==="escuro")document.documentElement.dataset.tema=t}catch(e){}</script>
-  <link rel="stylesheet" href="{{ B }}/static/app.css?v=8">
-  <script src="{{ B }}/static/app.js?v=7" defer></script>
+  <link rel="stylesheet" href="{{ B }}/static/app.css?v=12">
+  <script src="{{ B }}/static/app.js?v=9" defer></script>
 </head>
 <body>
   <header class="topo">
@@ -23,10 +23,34 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M18 15v6m-3-3h6"/></svg>
         <span class="menu-txt">Próprias</span>
       </a>
-      <a href="{{ B }}/orcamento" title="Orçamento ativo{% if cesta_topo %}: {{ cesta_topo.nome }}{% endif %}">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18l-2 12H5z"/><path d="M8 6V4h8v2"/></svg>
-        <span class="menu-txt" id="cesta-nome">{{ (cesta_topo.nome|truncate(24, true, "…")) if cesta_topo else "Orçamento" }}</span> <span id="cesta-n" class="contador">{{ cesta_topo.n if cesta_topo else 0 }}</span>
-      </a>
+      <div class="seletor" id="seletor">
+        <button type="button" class="seletor-btn{% if not cesta_topo %} vazio{% endif %}" id="seletor-btn" aria-haspopup="dialog" aria-expanded="false"
+                title="Orçamento onde o botão + adiciona os itens" data-id="{{ cesta_topo.id if cesta_topo else '' }}" data-nome="{{ cesta_topo.nome if cesta_topo else '' }}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+          <span class="seletor-txt">
+            <small>{{ "Adicionando em" if cesta_topo else "Nenhum orçamento ativo" }}</small>
+            <b id="cesta-nome">{{ cesta_topo.nome if cesta_topo else "Escolher orçamento" }}</b>
+          </span>
+          <span id="cesta-n" class="contador"{% if not cesta_topo %} hidden{% endif %}>{{ cesta_topo.n if cesta_topo else 0 }}</span>
+          <span class="seletor-total" id="cesta-total">{% if cesta_topo %}R$ {{ cesta_topo.total|num }}{% endif %}</span>
+          <svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="seletor-painel" id="seletor-painel" role="dialog" aria-label="Escolher orçamento ativo" hidden>
+          <p class="seletor-aviso" id="seletor-aviso" hidden>Escolha o orçamento onde o item será adicionado.</p>
+          <input type="search" id="seletor-q" placeholder="Buscar orçamento ou nº da OS" aria-label="Buscar orçamento">
+          <ul class="seletor-lista" id="seletor-lista"></ul>
+          <form class="seletor-novo" id="seletor-novo" hidden>
+            <input name="nome" placeholder="Nome do orçamento" required>
+            <input name="os" placeholder="Nº da OS (opcional)">
+            <div><button class="btn primario">Criar e usar</button> <button type="button" class="btn" data-cancelar>Cancelar</button></div>
+          </form>
+          <div class="seletor-rodape">
+            <button type="button" class="btn" id="seletor-mostrar-novo">+ Novo orçamento</button>
+            <a class="btn" href="{{ B }}/orcamento" id="seletor-abrir">Abrir orçamento</a>
+            <a class="seletor-todos" href="{{ B }}/">Todos os orçamentos</a>
+          </div>
+        </div>
+      </div>
       <button type="button" id="tema" title="Tema: automático" aria-label="Alternar tema">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg>
         <span class="menu-txt" id="tema-txt">Auto</span>

@@ -284,9 +284,56 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 @media (max-width: 520px) { .cesta-meta { grid-template-columns: 1fr; } .orc-total { text-align: left; } }
 
 /* ---------- barra do orçamento ativo */
-.ativo-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .88rem; color: var(--txt2);
-  background: var(--sup2); border: 1px solid var(--borda); border-radius: 10px; padding: 6px 10px; margin: 6px 0 4px; }
-.ativo-barra select { flex: 1; min-width: 0; max-width: 420px; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; font-weight: 600; }
+/* ---------- seletor do orçamento ativo (cabeçalho) */
+.seletor { position: relative; }
+.menu .seletor-btn { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .28); padding: 4px 10px; gap: 8px; text-align: left; max-width: 360px; }
+.menu .seletor-btn:hover { background: rgba(255, 255, 255, .22); }
+.seletor-btn svg { width: 18px; height: 18px; flex: none; }
+.seletor-btn .seta { width: 14px; height: 14px; opacity: .8; }
+.seletor-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.seletor-txt small { font-size: .7rem; opacity: .9; text-transform: uppercase; letter-spacing: .3px; }
+.seletor-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; font-weight: 600; }
+.seletor-total { font-size: .8rem; opacity: .9; white-space: nowrap; }
+.menu .seletor-btn.vazio { background: #f6c343; color: #3a2a00; border-color: #f6c343; }
+.seletor-btn.pulso .contador { animation: pulso .6s ease; }
+@keyframes pulso { 40% { transform: scale(1.45); background: #fff; color: var(--pri); } }
+.seletor-painel { position: absolute; right: 0; top: calc(100% + 8px); width: min(420px, 92vw); z-index: 30;
+  background: var(--sup); color: var(--txt); border: 1px solid var(--borda); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, .22); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.seletor-painel[hidden] { display: none; }
+.seletor-aviso { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff4d6; color: #5a4300; font-size: .88rem; }
+.seletor-painel input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; background: var(--bg); color: var(--txt); font: inherit; }
+.seletor-lista { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; }
+.seletor-lista button { width: 100%; display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; text-align: left;
+  background: none; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; color: var(--txt); font: inherit; }
+.seletor-lista button:hover { background: var(--sup2); }
+.seletor-lista button.atual { background: var(--sup2); font-weight: 600; }
+.seletor-lista .ok { color: var(--pri); font-weight: 700; }
+.seletor-lista .nome small { display: block; font-weight: 400; color: var(--txt2); font-size: .78rem; }
+.seletor-lista .tot { font-size: .85rem; color: var(--txt2); white-space: nowrap; }
+.seletor-vazio { padding: 10px; color: var(--txt2); font-size: .9rem; }
+.seletor-novo { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--sup2); border-radius: 8px; }
+.seletor-novo[hidden] { display: none; }
+.seletor-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-top: 1px solid var(--borda); padding-top: 8px; }
+.seletor-todos { margin-left: auto; font-size: .85rem; }
+.menu .seletor-painel a, .menu .seletor-painel button.btn { color: var(--txt); background: var(--sup); border: 1px solid var(--borda); padding: 6px 12px; font-size: .88rem; border-radius: 8px; }
+.menu .seletor-painel .btn.primario { background: var(--pri); color: var(--pri-txt); border-color: var(--pri); }
+.menu .seletor-painel a.seletor-todos { border: 0; background: none; color: var(--pri); padding: 6px 4px; }
+.menu .seletor-painel a:hover, .menu .seletor-painel button.btn:hover { background: var(--sup2); }
+.menu .seletor-painel .btn.primario:hover { background: var(--pri); filter: brightness(1.1); }
+#toast.acoes { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+#toast.acoes button, #toast.acoes a { background: none; border: 0; color: var(--mark); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+@media (max-width: 760px) { .seletor-total { display: none; } .seletor-txt b { max-width: 120px; } }
+@media (max-width: 600px) {
+  .topo { flex-wrap: wrap; }
+  .menu { flex-wrap: wrap; }
+  .seletor { order: 9; flex-basis: 100%; }
+  .menu .seletor-btn { width: 100%; max-width: none; }
+  .seletor-txt { flex: 1; }
+  .seletor-txt b { max-width: none; }
+  .seletor-total { display: inline; }
+  .seletor-painel { left: 0; right: 0; width: auto; }
+}
 
 /* ---------- composições próprias */
 .tag-propria { color: var(--seg4); }

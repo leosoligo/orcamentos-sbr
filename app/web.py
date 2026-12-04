@@ -43,19 +43,26 @@ def fmt_ref(r):
 
 
 def cesta_atual(request):
-    """Cesta ativa deste dispositivo (cookie) para o contador do topo."""
+    """Orçamento escolhido neste dispositivo (só o cookie, sem palpite) para o seletor do topo."""
+    from app import orcamento
     con = db.connect()
     try:
-        return obter_cesta_ativa(con, request, criar=False)
+        c = obter_cesta_ativa(con, request, criar=False, palpite=False)
+        if c:
+            itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=?", (c["id"],)).fetchall()
+            c["total"] = orcamento.totais(c["bdi"], itens)[2]
+        return c
     finally:
         con.close()
 
 
-def obter_cesta_ativa(con, request, criar=True):
+def obter_cesta_ativa(con, request, criar=True, palpite=True):
     cid = request.cookies.get("cesta_id", "")
     row = None
     if cid.isdigit():
         row = con.execute("SELECT * FROM cesta WHERE id=?", (int(cid),)).fetchone()
+    if not row and not palpite:
+        return None
     if not row:
         row = con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC LIMIT 1").fetchone()
     if not row and criar:

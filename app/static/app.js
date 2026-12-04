@@ -54,7 +54,7 @@
   // ---------- copiar (fallback para http sem contexto seguro, ex.: acesso via Tailscale)
   const toast = (msg) => {
     const t = document.getElementById("toast");
-    t.textContent = msg; t.classList.add("on");
+    t.textContent = msg; t.classList.remove("acoes"); t.classList.add("on");
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1600);
   };
   window.toast = toast;
@@ -100,9 +100,7 @@
     const [tipo, item_id] = (b.dataset.cesta || b.dataset.favorito).split(":");
     try {
       if (b.dataset.cesta) {
-        const r = await post(B + "/cesta/adicionar", { tipo, item_id });
-        document.getElementById("cesta-n").textContent = r.n;
-        toast(`Adicionado a “${r.nome}”`);
+        await window.seletor.adicionar(tipo, item_id);
       } else {
         const r = await post(B + "/favorito", { tipo, item_id });
         b.setAttribute("aria-pressed", r.favorito);
@@ -238,29 +236,115 @@
   });
 })();
 
-// ---------- orçamento ativo (barra "Adicionando em")
+// ---------- seletor do orçamento ativo (cabeçalho)
 (() => {
-  const sel = document.getElementById("ativo-sel");
-  if (!sel) return;
-  let atual = sel.value;
-  sel.addEventListener("change", async () => {
-    if (sel.value === "novo") {
-      const nome = prompt("Nome do novo orçamento:");
-      if (!nome) { sel.value = atual; return; }
-      const f = document.createElement("form");
-      f.method = "post"; f.action = B + "/cesta/nova";
-      f.innerHTML = '<input name="nome">'; f.elements.nome.value = nome;
-      document.body.append(f); f.submit();
-      return;
-    }
-    try {
-      const r = await fetch(`${B}/cesta/${sel.value}/ativar`, { method: "POST" }).then((x) => x.json());
-      atual = sel.value;
-      document.getElementById("cesta-n").textContent = r.n;
-      const nm = document.getElementById("cesta-nome");
-      if (nm) nm.textContent = r.nome.length > 24 ? r.nome.slice(0, 23) + "…" : r.nome;
-      toast(`Orçamento ativo: “${r.nome}”`);
-    } catch { sel.value = atual; toast("Erro ao trocar o orçamento"); }
+  const raiz = document.getElementById("seletor");
+  if (!raiz) return;
+  const btn = document.getElementById("seletor-btn"), painel = document.getElementById("seletor-painel");
+  const q = document.getElementById("seletor-q"), lista = document.getElementById("seletor-lista");
+  const aviso = document.getElementById("seletor-aviso"), form = document.getElementById("seletor-novo");
+  const brl = (v) => "R$ " + (v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const enviar = async (url, dados = {}) => {
+    const r = await fetch(url, { method: "POST", body: new URLSearchParams(dados) });
+    const corpo = await r.json().catch(() => ({}));
+    if (!r.ok && r.status !== 409) throw new Error(corpo.detail || r.status);
+    return Object.assign(corpo, { _status: r.status });
+  };
+  let dados = { ativo_id: btn.dataset.id ? +btn.dataset.id : null, lista: [] }, pendente = null;
+
+  // cabeçalho
+  const mostrar = (r) => {
+    dados.ativo_id = r.id;
+    btn.dataset.id = r.id; btn.dataset.nome = r.nome;
+    btn.classList.remove("vazio");
+    btn.querySelector("small").textContent = "Adicionando em";
+    document.getElementById("cesta-nome").textContent = r.nome;
+    const n = document.getElementById("cesta-n"); n.hidden = false; n.textContent = r.n;
+    document.getElementById("cesta-total").textContent = brl(r.total);
+    btn.classList.remove("pulso"); void btn.offsetWidth; btn.classList.add("pulso");
+  };
+
+  // painel
+  const desenhar = () => {
+    const t = q.value.trim().toLowerCase();
+    const itens = dados.lista.filter((o) => !t || `${o.nome} ${o.os || ""}`.toLowerCase().includes(t));
+    lista.innerHTML = itens.map((o) => `
+      <li><button type="button" data-escolher="${o.id}" class="${o.id === dados.ativo_id ? "atual" : ""}" aria-current="${o.id === dados.ativo_id}">
+        <span class="ok" aria-hidden="true">${o.id === dados.ativo_id ? "✓" : ""}</span>
+        <span class="nome">${esc(o.nome)}<small>${o.os ? "OS " + esc(o.os) + " · " : ""}${o.n} ${o.n === 1 ? "item" : "itens"} · ${esc(o.status || "")}</small></span>
+        <span class="tot">${brl(o.total)}</span>
+      </button></li>`).join("") || `<li class="seletor-vazio">${dados.lista.length ? "Nenhum orçamento encontrado." : "Nenhum orçamento ainda. Crie o primeiro abaixo."}</li>`;
+  };
+  const abrir = async (comAviso = false) => {
+    aviso.hidden = !comAviso;
+    painel.hidden = false; btn.setAttribute("aria-expanded", "true");
+    try { dados = await (await fetch(B + "/cesta/resumo")).json(); } catch { /* mantém a lista anterior */ }
+    desenhar();
+    if (!dados.lista.length) { form.hidden = false; form.elements.nome.focus(); } else q.focus();
+  };
+  const fechar = () => { painel.hidden = true; btn.setAttribute("aria-expanded", "false"); form.hidden = true; q.value = ""; pendente = null; };
+  btn.addEventListener("click", () => (painel.hidden ? abrir() : fechar()));
+  document.addEventListener("click", (e) => { if (!painel.hidden && !raiz.contains(e.target) && !e.target.closest("[data-cesta], #toast")) fechar(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !painel.hidden) { fechar(); btn.focus(); } });
+  q.addEventListener("input", desenhar);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lista.querySelector("[data-escolher]")?.click(); } });
+
+  const usar = async (r) => {
+    mostrar(r);
+    const p = pendente; fechar();
+    if (p) await adicionar(p.tipo, p.item_id, r.id); else toast(`Agora adicionando em “${r.nome}”`);
+  };
+  lista.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-escolher]");
+    if (!b) return;
+    try { await usar(await enviar(`${B}/cesta/${b.dataset.escolher}/ativar`)); } catch { toast("Erro ao trocar o orçamento"); }
+  });
+  document.getElementById("seletor-mostrar-novo").addEventListener("click", () => { form.hidden = false; form.elements.nome.focus(); });
+  form.querySelector("[data-cancelar]").addEventListener("click", () => { form.hidden = true; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await usar(await enviar(B + "/cesta/nova", { nome: form.elements.nome.value, os: form.elements.os.value, json: 1 })); form.reset(); }
+    catch { toast("Erro ao criar o orçamento"); }
+  });
+
+  // adicionar (botão + da pesquisa) com confirmação, Desfazer e Ver orçamento
+  const avisar = (r) => {
+    const t = document.getElementById("toast");
+    t.innerHTML = `<span>Adicionado a “${esc(r.nome)}”</span><button type="button" data-desfazer="${r.item_id}">Desfazer</button><a href="${B}/orcamento?id=${r.id}">Ver orçamento</a>`;
+    t.classList.add("on", "acoes");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on", "acoes"), 5000);
+  };
+  document.getElementById("toast").addEventListener("click", async (e) => {
+    const d = e.target.closest("[data-desfazer]"), t = e.currentTarget;
+    if (!d) return;
+    t.classList.remove("acoes");
+    await enviar(`${B}/cesta/item/${d.dataset.desfazer}/remover`);
+    const r = await (await fetch(B + "/cesta/resumo")).json();
+    const o = r.lista.find((x) => x.id === r.ativo_id);
+    if (o) mostrar(o);
+    toast("Item removido");
+  });
+  const adicionar = async (tipo, item_id, cesta_id) => {
+    const dadosAdd = { tipo, item_id };
+    if (cesta_id) dadosAdd.cesta_id = cesta_id;
+    const r = await enviar(B + "/cesta/adicionar", dadosAdd);
+    if (r._status === 409) { await abrir(true); pendente = { tipo, item_id }; return; }
+    mostrar(r); avisar(r);
+  };
+  window.seletor = { adicionar, abrir };
+
+  // dica do botão + diz para onde vai o item
+  document.addEventListener("mouseover", (e) => {
+    const b = e.target.closest("[data-cesta]");
+    if (b) b.title = btn.dataset.nome ? `Adicionar a “${btn.dataset.nome}”` : "Adicionar a um orçamento (escolher)";
+  });
+
+  // lista de orçamentos: "Usar para adicionar"
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-usar]");
+    if (!b) return;
+    try { const r = await enviar(`${B}/cesta/${b.dataset.usar}/ativar`); mostrar(r); location.reload(); } catch { toast("Erro"); }
   });
 })();
 

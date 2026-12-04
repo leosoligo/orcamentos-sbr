@@ -257,3 +257,27 @@ Preview no navegador (claro/escuro, desktop e celular), criar/duplicar/excluir/a
 2. Usuário e senha definidos por você no `iniciar_acesso.bat`, guardados com hash? (recomendado: sim)
 3. Composições próprias com custo atualizado pela referência mais recente e preço congelado ao entrar no orçamento? (recomendado: sim)
 4. Ferramentas MCP para criar/usar composições próprias pelo Claude: agora ou depois? (recomendado: depois)
+
+## 12. Fase 8 — Seleção do orçamento ativo (implementada em 04/12/2026)
+
+**Problema hoje:** uma barra "Adicionando em [lista]" no topo das páginas, separada do botão **+**. O select nativo parece um
+filtro, o nome no menu é cortado e nada no **+** diz para onde o item vai.
+
+**Proposta (o orçamento ativo passa a ser um só controle, no cabeçalho, presente em todas as páginas):**
+1. **Seletor no cabeçalho** no lugar do item "Orçamento" do menu: um botão com destaque
+   `📋 Escola Edsonina · 7 itens · R$ 12.345 ▾`. Sem orçamento ativo: `📋 Escolher orçamento ▾` (cor de alerta).
+2. **Clicar abre um painel suspenso** com:
+   - campo de busca e os orçamentos recentes (nome, Nº da OS, nº de itens e total); o ativo tem ✓;
+   - clicar num orçamento o torna ativo (sem recarregar a página);
+   - rodapé com **Abrir orçamento** e **+ Novo orçamento** (nome e OS no próprio painel, sem `prompt()`).
+3. **Botão + mais claro:** a dica passa a dizer "Adicionar a *Escola Edsonina*". Se não houver orçamento ativo, o **+** abre o
+   painel do item 2 e adiciona o item logo após a escolha.
+4. **Confirmação visível:** ao adicionar, um aviso "Adicionado a *Escola Edsonina* · **Desfazer** · **Ver orçamento**", e o
+   contador do botão do cabeçalho pisca com o novo total.
+5. **Lista de orçamentos e página do orçamento:** um selo **Ativo** no orçamento ativo e o botão **Usar para adicionar**
+   nos demais; abrir um orçamento continua o tornando ativo.
+6. **Remove** a barra "Adicionando em" das páginas de pesquisa, composição e insumo.
+
+Sem mudança no banco. Arquivos: `base.html`, `_ativo.html` (vira o painel), `orcamentos.html`, `cesta.html`, `app.js`,
+`app.css`, rota nova `GET /cesta/resumo` (JSON da lista para o painel) e `POST /cesta/item/{id}/remover` reaproveitado no
+**Desfazer**.

@@ -32,8 +32,13 @@ def _com_cookie(resp, cesta_id):
 
 # ================================================================ cesta
 @router.post("/cesta/adicionar")
-def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form(...), con=Depends(get_con)):
-    cesta = obter_cesta_ativa(con, request)
+def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form(...),
+                    cesta_id: int | None = Form(None), con=Depends(get_con)):
+    if cesta_id:
+        request.cookies["cesta_id"] = str(cesta_id)
+    cesta = obter_cesta_ativa(con, request, palpite=False)
+    if not cesta:  # nenhum orçamento escolhido neste dispositivo: o navegador abre o seletor
+        return JSONResponse({"escolher": True}, status_code=409)
     if tipo == "P":  # composição própria: preço e analítica congelados neste momento
         c = proprias.obter(con, item_id)
         if not c:
@@ -42,13 +47,28 @@ def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form
     else:
         it = _item_cadastro(con, tipo, item_id)
     with con:
-        orcamento.adicionar(con, cesta["id"], tipo, it)
-    return _com_cookie(JSONResponse(dict(n=cesta["n"] + 1, nome=cesta["nome"])), cesta["id"])
+        novo = orcamento.adicionar(con, cesta["id"], tipo, it)
+    return _com_cookie(JSONResponse(dict(_resumo_ativo(con, cesta["id"]), item_id=novo)), cesta["id"])
+
+
+def _resumo_ativo(con, cesta_id):
+    c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+    itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=?", (cesta_id,)).fetchall()
+    return dict(id=cesta_id, nome=c["nome"], os=c["os"], n=len(itens), total=orcamento.totais(c["bdi"], itens)[2])
+
+
+@router.get("/cesta/resumo")
+def cesta_resumo(request: Request, con=Depends(get_con)):
+    """Lista para o seletor do topo (orçamento ativo + recentes)."""
+    ativo = obter_cesta_ativa(con, request, criar=False, palpite=False)
+    return JSONResponse(dict(ativo_id=ativo["id"] if ativo else None, lista=[
+        dict(id=o["id"], nome=o["nome"], os=o["os"], n=o["n"], total=o["total_com"], status=o["status"])
+        for o in orcamento.listar(con)]))
 
 
 @router.get("/", response_class=HTMLResponse)
 def lista_orcamentos(request: Request, con=Depends(get_con)):
-    ativa = obter_cesta_ativa(con, request, criar=False)
+    ativa = obter_cesta_ativa(con, request, criar=False, palpite=False)
     return templates.TemplateResponse(request, "orcamentos.html", dict(
         orcamentos=orcamento.listar(con), ativa_id=ativa["id"] if ativa else None))
 
@@ -74,11 +94,14 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
 
 
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), con=Depends(get_con)):
+def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), json: str = Form(""),
+               con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
         cur = con.execute("INSERT INTO cesta (nome, os, bdi) VALUES (?,?,?)",
                           (nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0))
+    if json:  # criado pelo seletor do topo: fica ativo sem sair da página
+        return _com_cookie(JSONResponse(_resumo_ativo(con, cur.lastrowid)), cur.lastrowid)
     return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
 
 
@@ -98,7 +121,7 @@ def cesta_ativar(cesta_id: int, con=Depends(get_con)):
                        FROM cesta c WHERE c.id=?""", (cesta_id,)).fetchone()
     if not c:
         raise HTTPException(404)
-    return _com_cookie(JSONResponse(dict(id=cesta_id, nome=c["nome"], n=c["n"])), cesta_id)
+    return _com_cookie(JSONResponse(_resumo_ativo(con, cesta_id)), cesta_id)
 
 
 @router.post("/cesta/{cesta_id}/editar")
