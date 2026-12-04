@@ -16,11 +16,11 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from app import db, orcamento, search  # noqa: E402
+from app import db, orcamento, proprias, search  # noqa: E402
 from app.main import _cadernos  # noqa: E402
 from app.web import fmt_ref  # noqa: E402
 
-URL = os.environ.get("CONSULTAREF_URL", "http://localhost:8000").rstrip("/")
+URL = os.environ.get("CONSULTAREF_URL", "http://localhost:8000/ConsultaReferencias").rstrip("/")
 PASTA_ORCAMENTOS = RAIZ / "Orcamentos"
 LEITURA = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 ESCRITA = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -39,6 +39,10 @@ Regras:
 - Antes de gravar na cesta, mostre a lista de itens com quantidades; depois de gravar, informe o link da cesta.
 - Itens SETOP de transporte podem ter custo por fórmula da distância X (ex.: "3,06X + 3,06"): peça a distância,
   calcule e informe o preço no campo preco ao adicionar.
+- Composições próprias (base PROPRIA, código PROP-001...) são montadas com insumos/composições SINAPI e SETOP e
+  coeficientes. Crie com criar_composicao_propria só com códigos e coeficientes confirmados pelo usuário ou
+  extraídos de composições oficiais (detalhar_composicao); nunca invente coeficiente. Elas entram no orçamento
+  com adicionar_itens (base "PROPRIA"); o preço e a analítica ficam congelados no orçamento ao adicionar.
 """
 
 mcp = MCPServer(name="consulta-referencias", title="Consulta Referências SINAPI/SETOP", instructions=INSTRUCOES)
@@ -81,7 +85,7 @@ def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite
 
     Args:
         texto: termos ou código. Ex.: "concreto fck 25", "reboco argamassa", "87292", "ED-50701".
-        base: "SINAPI", "SETOP" ou vazio para ambas.
+        base: "SINAPI", "SETOP", "PROPRIA" (composições próprias) ou vazio para todas.
         tipo: "composicao", "insumo" ou vazio para ambos.
         unidade: filtra pela unidade exata (ex.: "m2", "m3").
         limite: máximo de resultados (1 a 50).
@@ -90,8 +94,16 @@ def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite
     try:
         ref_ids = [r["id"] for r in search.referencias_ativas(con) if not base or r["base"] == base.upper()]
         t = {"composicao": "C", "composição": "C", "insumo": "I"}.get(tipo.lower(), "")
-        total, linhas = search.buscar(con, texto, ref_ids, t, unidade, limite=max(1, min(limite, 50)))
-        return dict(total=total, resultados=[dict(
+        if base.upper() in ("PROPRIA", "PRÓPRIA"):
+            total, linhas = 0, []
+        else:
+            total, linhas = search.buscar(con, texto, ref_ids, t, unidade, limite=max(1, min(limite, 50)))
+        props = [] if (base and base.upper() not in ("PROPRIA", "PRÓPRIA")) or t == "I" else proprias.buscar(con, texto)
+        props = [p for p in props if not unidade or p["unidade"].lower() == unidade.lower()]
+        return dict(total=total + len(props), resultados=[dict(
+            base=proprias.BASE, tipo="composicao", codigo=p["codigo"], descricao=p["descricao"], unidade=p["unidade"],
+            preco=p["custo"] if not p["faltando"] else None, referencia="Composição própria (preço atual)")
+            for p in props] + [dict(
             base=r["base"], tipo="composicao" if r["tipo"] == "C" else "insumo", codigo=r["codigo"],
             descricao=r["descricao"], unidade=r["unidade"], preco=r["preco"],
             preco_formula=_extra(r).get("custo_formula"),
@@ -162,7 +174,7 @@ def detalhar_insumo(codigo: str, base: str = "SINAPI") -> dict:
 
 # ================================================================ cestas
 class ItemNovo(BaseModel):
-    base: str = Field(description="SINAPI ou SETOP")
+    base: str = Field(description="SINAPI, SETOP ou PROPRIA (composição própria, código PROP-...)")
     codigo: str = Field(description="Código da composição ou do insumo")
     quantidade: float = Field(description="Quantidade na unidade do item")
     preco: float | None = Field(None, description="Só para itens sem preço fixo (fórmula SETOP) ou se o usuário pedir outro preço")
@@ -312,6 +324,86 @@ def exportar_excel(cesta_id: int) -> dict:
     caminho = PASTA_ORCAMENTOS / nome
     caminho.write_bytes(dados)
     return dict(arquivo=str(caminho), download=f"{URL}/cesta/{cesta_id}/excel")
+
+
+# ================================================================ composições próprias
+class ItemPropria(BaseModel):
+    base: str = Field(description="SINAPI ou SETOP")
+    codigo: str = Field(description="Código do insumo ou composição")
+    coeficiente: float = Field(description="Quantidade do item por unidade da composição própria")
+
+
+def _propria(con, codigo):
+    c = proprias.obter(con, codigo=codigo)
+    if not c:
+        raise ValueError(f"Composição própria {codigo} não existe")
+    return c
+
+
+def _detalhe_propria(con, comp_id):
+    r = proprias.resumo(con, comp_id)
+    c = r["comp"]
+    return dict(base=proprias.BASE, codigo=c["codigo"], descricao=c["descricao"], unidade=c["unidade"], obs=c["obs"],
+                custo_unitario=r["custo"], itens_sem_preco=r["faltando"], referencias=r["refs"],
+                itens=[dict(base=i["base"], tipo="composicao" if i["tipo"] == "C" else "insumo", codigo=i["codigo"],
+                            descricao=i["descricao"], unidade=i["unidade"], coeficiente=i["coeficiente"],
+                            preco_unitario=i["preco"], total=i["total"]) for i in r["itens"]],
+                link=f"{URL}/propria/{c['id']}")
+
+
+@mcp.tool(annotations=LEITURA)
+def listar_composicoes_proprias() -> list[dict]:
+    """Lista as composições próprias salvas (código, descrição, unidade, custo atual, nº de itens)."""
+    con = _con()
+    try:
+        return [dict(codigo=c["codigo"], descricao=c["descricao"], unidade=c["unidade"], custo_unitario=c["custo"],
+                     itens=c["n"], itens_sem_preco=c["faltando"], link=f"{URL}/propria/{c['id']}")
+                for c in proprias.listar(con)]
+    finally:
+        con.close()
+
+
+@mcp.tool(annotations=LEITURA)
+def detalhar_composicao_propria(codigo: str) -> dict:
+    """Analítica de uma composição própria (PROP-001...): itens com coeficiente, preço atual e total."""
+    con = _con()
+    try:
+        return _detalhe_propria(con, _propria(con, codigo)["id"])
+    finally:
+        con.close()
+
+
+@mcp.tool(annotations=ESCRITA)
+def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropria], obs: str = "") -> dict:
+    """Cria e salva uma composição própria com insumos/composições SINAPI ou SETOP e seus coeficientes.
+    Ex.: desobstrução de vaso = encanador 1,0 H + auxiliar de encanador 1,0 H por UN.
+    Mostre os itens e coeficientes ao usuário antes de criar."""
+    con = _con()
+    try:
+        with con:
+            cid, codigo, erros = proprias.criar(con, descricao, unidade, obs,
+                                                [(i.base, i.codigo, i.coeficiente) for i in itens])
+        return dict(criada=codigo, erros=erros, composicao=_detalhe_propria(con, cid))
+    finally:
+        con.close()
+
+
+@mcp.tool(annotations=ESCRITA)
+def editar_composicao_propria(codigo: str, descricao: str | None = None, unidade: str | None = None,
+                              obs: str | None = None, itens: list[ItemPropria] | None = None) -> dict:
+    """Altera uma composição própria. Se itens for informado, SUBSTITUI todos os itens pela nova lista.
+    Orçamentos que já usam a composição não mudam (preço congelado)."""
+    con = _con()
+    try:
+        c = _propria(con, codigo)
+        erros = []
+        with con:
+            proprias.editar(con, c["id"], descricao, unidade, obs)
+            if itens is not None:
+                erros = proprias.substituir_itens(con, c["id"], [(i.base, i.codigo, i.coeficiente) for i in itens])
+        return dict(erros=erros, composicao=_detalhe_propria(con, c["id"]))
+    finally:
+        con.close()
 
 
 # ================================================================ prompt

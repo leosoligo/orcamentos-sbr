@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ i.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
+{% include "_ativo.html" %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
 
 <article class="cartao cabecalho">
@@ -31,7 +32,7 @@
   <tbody>
   {% for f in familia %}
     <tr {% if f.representado == i.codigo %}class="atual"{% endif %}>
-      <td class="cod">{% if f.insumo_id %}<a href="/i/{{ f.insumo_id }}">{{ f.representado }}</a>{% else %}{{ f.representado }}{% endif %}</td>
+      <td class="cod">{% if f.insumo_id %}<a href="{{ B }}/i/{{ f.insumo_id }}">{{ f.representado }}</a>{% else %}{{ f.representado }}{% endif %}</td>
       <td class="desc">{{ f.descricao }}</td>
       <td class="un" data-label="Un">{{ f.unidade }}</td>
       <td class="n" data-label="Coef.">{{ f.coeficiente|coef }}</td>
@@ -47,7 +48,7 @@
 {% if usado_em %}
 <ul class="lista compacta">
   {% for p in usado_em %}
-  <li class="res"><a class="res-link" href="/c/{{ p.id }}">
+  <li class="res"><a class="res-link" href="{{ B }}/c/{{ p.id }}">
     <span class="res-cab"><span class="cod">{{ p.codigo }}</span></span>
     <span class="res-desc">{{ p.descricao }}</span>
     <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>

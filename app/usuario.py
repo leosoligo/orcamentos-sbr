@@ -5,8 +5,8 @@ import threading
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
-from app import db, orcamento
-from app.web import SOURCE_DIR, get_con, obter_cesta_ativa, templates
+from app import db, orcamento, proprias
+from app.web import PREFIXO, SOURCE_DIR, get_con, obter_cesta_ativa, templates
 from importers import cadernos as imp_cadernos
 from importers import setop as imp_setop
 from importers import sinapi as imp_sinapi
@@ -34,7 +34,13 @@ def _com_cookie(resp, cesta_id):
 @router.post("/cesta/adicionar")
 def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form(...), con=Depends(get_con)):
     cesta = obter_cesta_ativa(con, request)
-    it = _item_cadastro(con, tipo, item_id)
+    if tipo == "P":  # composição própria: preço e analítica congelados neste momento
+        c = proprias.obter(con, item_id)
+        if not c:
+            raise HTTPException(404, "Composição própria não encontrada")
+        tipo, it = orcamento.localizar(con, proprias.BASE, c["codigo"])
+    else:
+        it = _item_cadastro(con, tipo, item_id)
     with con:
         orcamento.adicionar(con, cesta["id"], tipo, it)
     return _com_cookie(JSONResponse(dict(n=cesta["n"] + 1, nome=cesta["nome"])), cesta["id"])
@@ -49,7 +55,7 @@ def lista_orcamentos(request: Request, con=Depends(get_con)):
 
 @router.get("/cesta")
 def cesta_antiga(id: int | None = None):
-    return RedirectResponse(f"/orcamento?id={id}" if id else "/orcamento", status_code=303)
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={id}" if id else PREFIXO + "/orcamento", status_code=303)
 
 
 @router.get("/orcamento", response_class=HTMLResponse)
@@ -73,7 +79,7 @@ def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), co
     with con:
         cur = con.execute("INSERT INTO cesta (nome, os, bdi) VALUES (?,?,?)",
                           (nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0))
-    return _com_cookie(RedirectResponse(f"/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
+    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
 
 
 @router.post("/cesta/{cesta_id}/duplicar")
@@ -83,12 +89,16 @@ def cesta_duplicar(cesta_id: int, con=Depends(get_con)):
             novo = orcamento.duplicar(con, cesta_id)
     except KeyError:
         raise HTTPException(404)
-    return _com_cookie(RedirectResponse(f"/orcamento?id={novo}", status_code=303), novo)
+    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303), novo)
 
 
 @router.post("/cesta/{cesta_id}/ativar")
-def cesta_ativar(cesta_id: int):
-    return _com_cookie(RedirectResponse(f"/orcamento?id={cesta_id}", status_code=303), cesta_id)
+def cesta_ativar(cesta_id: int, con=Depends(get_con)):
+    c = con.execute("""SELECT c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
+                       FROM cesta c WHERE c.id=?""", (cesta_id,)).fetchone()
+    if not c:
+        raise HTTPException(404)
+    return _com_cookie(JSONResponse(dict(id=cesta_id, nome=c["nome"], n=c["n"])), cesta_id)
 
 
 @router.post("/cesta/{cesta_id}/editar")
@@ -113,7 +123,7 @@ def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), o
 def cesta_excluir(cesta_id: int, con=Depends(get_con)):
     with con:
         con.execute("DELETE FROM cesta WHERE id=?", (cesta_id,))
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse(PREFIXO + "/", status_code=303)
     resp.delete_cookie("cesta_id")
     return resp
 
@@ -257,7 +267,7 @@ def importar(pasta: str = Form(...), uf: str = Form("")):
         threading.Thread(target=_rodar, args=(imp_sinapi.importar, caminho, uf.strip().upper() or None), daemon=True).start()
     else:
         threading.Thread(target=_rodar, args=(imp_setop.importar, caminho, uf.strip().upper() or "MG"), daemon=True).start()
-    return RedirectResponse("/importar", status_code=303)
+    return RedirectResponse(PREFIXO + "/importar", status_code=303)
 
 
 @router.post("/importar/cadernos")
@@ -265,7 +275,7 @@ def importar_cadernos():
     if _status["rodando"]:
         raise HTTPException(409, "Já existe uma importação em andamento")
     threading.Thread(target=_rodar, args=(imp_cadernos.importar, SOURCE_DIR / "Cadernos Técnicos"), daemon=True).start()
-    return RedirectResponse("/importar", status_code=303)
+    return RedirectResponse(PREFIXO + "/importar", status_code=303)
 
 
 @router.get("/importar/status")
@@ -278,4 +288,77 @@ def referencia_excluir(ref_id: int, con=Depends(get_con)):
     with con:
         con.execute("DELETE FROM busca WHERE ref_id=?", (ref_id,))
         con.execute("DELETE FROM referencia WHERE id=?", (ref_id,))
-    return RedirectResponse("/importar", status_code=303)
+    return RedirectResponse(PREFIXO + "/importar", status_code=303)
+
+
+# ================================================================ composições próprias
+@router.get("/proprias", response_class=HTMLResponse)
+def proprias_lista(request: Request, con=Depends(get_con)):
+    return templates.TemplateResponse(request, "proprias.html", dict(lista=proprias.listar(con)))
+
+
+@router.post("/propria/nova")
+def propria_nova(descricao: str = Form(...), unidade: str = Form("UN"), con=Depends(get_con)):
+    with con:
+        cid, _, _ = proprias.criar(con, descricao, unidade)
+    return RedirectResponse(f"{PREFIXO}/propria/{cid}", status_code=303)
+
+
+@router.get("/propria/{comp_id}", response_class=HTMLResponse)
+def propria_pagina(request: Request, comp_id: int, con=Depends(get_con)):
+    r = proprias.resumo(con, comp_id)
+    if not r:
+        raise HTTPException(404, "Composição própria não encontrada")
+    return templates.TemplateResponse(request, "propria.html", r)
+
+
+@router.post("/propria/{comp_id}/editar")
+def propria_editar(comp_id: int, descricao: str = Form(None), unidade: str = Form(None), obs: str = Form(None),
+                   con=Depends(get_con)):
+    with con:
+        proprias.editar(con, comp_id, descricao, unidade, obs)
+    return JSONResponse({"ok": True})
+
+
+@router.post("/propria/{comp_id}/item")
+def propria_item_novo(comp_id: int, base: str = Form(...), codigo: str = Form(...), coeficiente: str = Form("1"),
+                      con=Depends(get_con)):
+    with con:
+        item_id, erro = proprias.adicionar_item(con, comp_id, base, codigo, _num_form(coeficiente) or 1)
+    if erro:
+        raise HTTPException(400, erro)
+    return JSONResponse({"ok": True, "id": item_id})
+
+
+@router.post("/propria/item/{item_id}")
+def propria_item_editar(item_id: int, coeficiente: str = Form(...), con=Depends(get_con)):
+    row = con.execute("SELECT comp_id FROM comp_propria_item WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    with con:
+        con.execute("UPDATE comp_propria_item SET coeficiente=? WHERE id=?", (_num_form(coeficiente) or 0, item_id))
+        proprias._tocar(con, row["comp_id"])
+    return JSONResponse({"ok": True})
+
+
+@router.post("/propria/item/{item_id}/remover")
+def propria_item_remover(item_id: int, con=Depends(get_con)):
+    with con:
+        con.execute("DELETE FROM comp_propria_item WHERE id=?", (item_id,))
+    return JSONResponse({"ok": True})
+
+
+@router.post("/propria/{comp_id}/duplicar")
+def propria_duplicar(comp_id: int, con=Depends(get_con)):
+    if not proprias.obter(con, comp_id):
+        raise HTTPException(404)
+    with con:
+        novo = proprias.duplicar(con, comp_id)
+    return RedirectResponse(f"{PREFIXO}/propria/{novo}", status_code=303)
+
+
+@router.post("/propria/{comp_id}/excluir")
+def propria_excluir(comp_id: int, con=Depends(get_con)):
+    with con:
+        con.execute("DELETE FROM comp_propria WHERE id=?", (comp_id,))
+    return RedirectResponse(f"{PREFIXO}/proprias", status_code=303)

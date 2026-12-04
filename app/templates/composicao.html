@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ c.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
+{% include "_ativo.html" %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
 
 <article class="cartao cabecalho">
@@ -22,7 +23,7 @@
       <button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>
       <button type="button" class="btn" data-cesta="C:{{ c.id }}">+ Orçamento</button>
       {% if cadernos %}
-      <a class="btn" href="/caderno/{{ cadernos[0].arquivo|urlencode }}#page={{ cadernos[0].pagina }}" target="_blank" rel="noopener">📘 Caderno técnico</a>
+      <a class="btn" href="{{ B }}/caderno/{{ cadernos[0].arquivo|urlencode }}#page={{ cadernos[0].pagina }}" target="_blank" rel="noopener">📘 Caderno técnico</a>
       {% endif %}
       <button type="button" class="btn estrela" data-favorito="C:{{ c.id }}" aria-pressed="{{ 'true' if favorito else 'false' }}" title="Favorito">★</button>
     </div>
@@ -35,7 +36,7 @@
     {% elif modo_caderno == "relacionado" %}<span>Esta composição não consta na edição dos cadernos em <code>Source/Cadernos Técnicos</code>. Caderno do mesmo grupo de serviços:</span>
     {% else %}<span>Nenhum caderno técnico encontrado para esta composição.</span>{% endif %}
     {% for k in cadernos %}
-      <a href="/caderno/{{ k.arquivo|urlencode }}#page={{ k.pagina }}" target="_blank" rel="noopener">{{ k.arquivo|replace("SINAPI-CT-", "")|replace(".pdf", "")|replace("-", " ")|title }}{% if modo_caderno != "relacionado" %}, p. {{ k.pagina }}{% endif %}</a>
+      <a href="{{ B }}/caderno/{{ k.arquivo|urlencode }}#page={{ k.pagina }}" target="_blank" rel="noopener">{{ k.arquivo|replace("SINAPI-CT-", "")|replace(".pdf", "")|replace("-", " ")|title }}{% if modo_caderno != "relacionado" %}, p. {{ k.pagina }}{% endif %}</a>
     {% endfor %}
   </div>
   {% endif %}
@@ -77,7 +78,7 @@
 <h2>Usada em <small>({{ usado_em|length }})</small></h2>
 <ul class="lista compacta">
   {% for p in usado_em %}
-  <li class="res"><a class="res-link" href="/c/{{ p.id }}">
+  <li class="res"><a class="res-link" href="{{ B }}/c/{{ p.id }}">
     <span class="res-cab"><span class="cod">{{ p.codigo }}</span></span>
     <span class="res-desc">{{ p.descricao }}</span>
     <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>

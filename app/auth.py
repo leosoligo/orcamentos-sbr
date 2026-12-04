@@ -1,10 +1,12 @@
-"""Senha de acesso (necessária porque o app pode ficar exposto na internet via Tailscale Funnel).
+"""Login com usuário e senha (necessário porque o app fica exposto na internet via Tailscale Funnel).
 
-A senha fica em ~/.consultareferencias/senha.txt (criada na primeira execução).
-Acessos locais diretos (localhost, sem proxy) não pedem senha.
+Credenciais em ~/.consultareferencias/acesso.json (usuário + hash PBKDF2), definidas com
+`iniciar_acesso.bat` (python -m app.acesso). Enquanto não existir, vale o usuário "admin" com a
+senha de ~/.consultareferencias/senha.txt. Acessos locais diretos (localhost, sem proxy) não pedem login.
 """
 import hashlib
 import hmac
+import json
 import secrets
 import time
 from html import escape
@@ -13,6 +15,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.db import DATA_DIR
+from app.web import PREFIXO
 
 COOKIE = "sessao"
 ANO = 60 * 60 * 24 * 365
@@ -27,8 +30,33 @@ def senha() -> str:
     return arq.read_text(encoding="utf-8").strip()
 
 
+ACESSO = DATA_DIR / "acesso.json"
+ITERACOES = 240_000
+
+
+def hash_senha(senha_txt: str, sal: str, iteracoes: int = ITERACOES) -> str:
+    return hashlib.pbkdf2_hmac("sha256", senha_txt.encode(), bytes.fromhex(sal), iteracoes).hex()
+
+
+def _credenciais() -> dict:
+    if ACESSO.exists():
+        return json.loads(ACESSO.read_text(encoding="utf-8"))
+    return {}
+
+
+def verificar(usuario: str, senha_txt: str) -> bool:
+    c = _credenciais()
+    if c:
+        ok_user = hmac.compare_digest(usuario.strip().lower(), c["usuario"].lower())
+        ok_senha = hmac.compare_digest(hash_senha(senha_txt, c["sal"], c.get("iteracoes", ITERACOES)), c["hash"])
+        return ok_user and ok_senha
+    return hmac.compare_digest(usuario.strip().lower(), "admin") and hmac.compare_digest(senha_txt, senha())
+
+
 def _token() -> str:
-    return hmac.new(senha().encode(), b"consulta-referencias-v1", hashlib.sha256).hexdigest()
+    """Muda quando a senha muda: trocar a senha desloga todos os aparelhos."""
+    chave = _credenciais().get("hash") or senha()
+    return hmac.new(chave.encode(), b"consulta-referencias-v2", hashlib.sha256).hexdigest()
 
 
 def local_direto(request: Request) -> bool:
@@ -49,8 +77,9 @@ def _pagina(erro: str = "", destino: str = "/") -> HTMLResponse:
 form{{background:#fff;padding:28px;border-radius:10px;box-shadow:0 2px 12px #0002;width:min(320px,90vw)}}
 h1{{font-size:18px;color:#1f4e79;margin:0 0 14px}}input,button{{width:100%;padding:10px;font-size:16px;box-sizing:border-box;margin-top:8px}}
 button{{background:#1f4e79;color:#fff;border:0;border-radius:6px}}</style></head><body>
-<form method="post" action="/login"><h1>Consulta Referências</h1>{msg}
-<input type="password" name="senha" placeholder="Senha" autofocus required>
+<form method="post" action="{PREFIXO}/login"><h1>Consulta Referências</h1>{msg}
+<input name="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" autofocus required>
+<input type="password" name="senha" placeholder="Senha" autocomplete="current-password" required>
 <input type="hidden" name="destino" value="{escape(destino)}"><button>Entrar</button></form></body></html>""")
 
 
@@ -62,21 +91,22 @@ async def middleware(request: Request, call_next):
             _falhas[:] = [t for t in _falhas if agora - t < 60]
             if len(_falhas) >= 5:
                 return _pagina("Muitas tentativas. Aguarde 1 minuto.")
-            if hmac.compare_digest(str(form.get("senha", "")), senha()):
-                destino = str(form.get("destino", "/"))
-                destino = destino if destino.startswith("/") and not destino.startswith("//") else "/"
+            if verificar(str(form.get("usuario", "")), str(form.get("senha", ""))):
+                destino = str(form.get("destino", PREFIXO + "/"))
+                destino = destino if destino.startswith(PREFIXO + "/") else PREFIXO + "/"
                 resp = RedirectResponse(destino, status_code=303)
                 resp.set_cookie(COOKIE, _token(), max_age=ANO, httponly=True, samesite="lax",
                                 secure=request.headers.get("x-forwarded-proto") == "https")
                 return resp
             _falhas.append(agora)
-            return _pagina("Senha incorreta.")
+            return _pagina("Usuário ou senha incorretos.")
         return _pagina()
     if autenticado(request):
         return await call_next(request)
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(PREFIXO + "/login", status_code=303)
     return HTMLResponse("Não autorizado", status_code=401)
 
 
-senha()  # garante que o arquivo da senha exista desde a inicialização
+if not ACESSO.exists():
+    senha()  # garante a senha provisória (usuário "admin") até definir usuário e senha

@@ -282,3 +282,14 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 .cesta-meta .meta-obs { grid-column: 1 / -1; }
 .cesta-meta textarea { resize: vertical; }
 @media (max-width: 520px) { .cesta-meta { grid-template-columns: 1fr; } .orc-total { text-align: left; } }
+
+/* ---------- barra do orçamento ativo */
+.ativo-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .88rem; color: var(--txt2);
+  background: var(--sup2); border: 1px solid var(--borda); border-radius: 10px; padding: 6px 10px; margin: 6px 0 4px; }
+.ativo-barra select { flex: 1; min-width: 0; max-width: 420px; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; font-weight: 600; }
+
+/* ---------- composições próprias */
+.tag-propria { color: var(--seg4); }
+.det.alerta { color: #c0392b; }
+#propria-res { margin-top: 8px; }
+#propria h2 { margin-top: 1.4rem; }

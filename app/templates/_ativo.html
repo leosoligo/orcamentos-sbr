@@ -1,0 +1,9 @@
+{% set ativo = cesta_atual(request) %}
+<div class="ativo-barra" id="ativo-barra">
+  <span>Adicionando em</span>
+  <select id="ativo-sel" aria-label="Orçamento ativo">
+    {% for c in lista_cestas() %}<option value="{{ c.id }}" {% if ativo and c.id == ativo.id %}selected{% endif %}>{{ c.nome }} ({{ c.n }})</option>{% endfor %}
+    <option value="novo">+ Novo orçamento…</option>
+  </select>
+  <a href="{{ B }}/orcamento" id="ativo-abrir">abrir</a>
+</div>

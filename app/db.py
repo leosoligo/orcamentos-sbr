@@ -168,6 +168,10 @@ def init_db(con: sqlite3.Connection) -> None:
                      ("status", "TEXT NOT NULL DEFAULT 'Em elaboração'")):
         if col not in cols:
             con.execute(f"ALTER TABLE cesta ADD COLUMN {col} {ddl}")
+    if "extra" not in {r["name"] for r in con.execute("PRAGMA table_info(cesta_item)")}:
+        con.execute("ALTER TABLE cesta_item ADD COLUMN extra TEXT")  # analítica congelada (composição própria)
+    from app.proprias import DDL  # import tardio: evita ciclo db -> web -> db
+    con.executescript(DDL)
     con.commit()
 
 

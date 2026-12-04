@@ -23,7 +23,7 @@
       <td class="n" data-label="Composições">{{ r.n_comp }}</td>
       <td class="n" data-label="Insumos">{{ r.n_ins }}</td>
       <td data-label="Importado em">{{ r.importado_em }}</td>
-      <td><form method="post" action="/referencia/{{ r.id }}/excluir" onsubmit="return confirm('Excluir {{ r|ref }}?')">
+      <td><form method="post" action="{{ B }}/referencia/{{ r.id }}/excluir" onsubmit="return confirm('Excluir {{ r|ref }}?')">
         <button class="btn-mini perigo" title="Excluir referência">✕</button></form></td>
     </tr>
   {% else %}
@@ -44,7 +44,7 @@
       <span class="res-cab"><span class="tag tag-{{ p.base|lower }}">{{ p.base }}</span><span class="cod">{{ p.nome }}</span></span>
       <span class="res-desc">{{ p.info }}</span>
     </div>
-    <form method="post" action="/importar" class="form-importar">
+    <form method="post" action="{{ B }}/importar" class="form-importar">
       <input type="hidden" name="pasta" value="{{ p.nome }}">
       <button class="btn" {% if status.rodando %}disabled{% endif %}>Importar</button>
     </form>
@@ -57,7 +57,7 @@
 <h2>Cadernos técnicos SINAPI</h2>
 <div class="cartao linha-cadernos">
   <span>{{ n_cad }} composições indexadas em <code>Source/Cadernos Técnicos</code>.</span>
-  <form method="post" action="/importar/cadernos"><button class="btn" {% if status.rodando %}disabled{% endif %}>Reindexar cadernos</button></form>
+  <form method="post" action="{{ B }}/importar/cadernos"><button class="btn" {% if status.rodando %}disabled{% endif %}>Reindexar cadernos</button></form>
 </div>
 <p class="nota">Reindexe depois de importar um SINAPI novo ou trocar os PDFs (leva cerca de 25 s).</p>
 {% endblock %}

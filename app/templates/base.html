@@ -6,28 +6,32 @@
   <meta name="theme-color" content="#1f4e79">
   <title>{% block title %}Consulta Referências{% endblock %}</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e79'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>CR</text></svg>">
-  <script>try{var t=localStorage.getItem("tema");if(t==="claro"||t==="escuro")document.documentElement.dataset.tema=t}catch(e){}</script>
-  <link rel="stylesheet" href="/static/app.css?v=6">
-  <script src="/static/app.js?v=5" defer></script>
+  <script>window.B="{{ B }}";try{var t=localStorage.getItem("tema");if(t==="claro"||t==="escuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+  <link rel="stylesheet" href="{{ B }}/static/app.css?v=8">
+  <script src="{{ B }}/static/app.js?v=7" defer></script>
 </head>
 <body>
   <header class="topo">
-    <a href="/" class="marca">Consulta<b>Referências</b></a>
+    <a href="{{ B }}/" class="marca">Consulta<b>Referências</b></a>
     {% set cesta_topo = cesta_atual(request) %}
     <nav class="menu">
-      <a href="/pesquisa" title="Pesquisar composições e insumos">
+      <a href="{{ B }}/pesquisa" title="Pesquisar composições e insumos">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <span class="menu-txt">Pesquisar</span>
       </a>
-      <a href="/orcamento" title="Orçamento ativo{% if cesta_topo %}: {{ cesta_topo.nome }}{% endif %}">
+      <a href="{{ B }}/proprias" title="Composições próprias">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M18 15v6m-3-3h6"/></svg>
+        <span class="menu-txt">Próprias</span>
+      </a>
+      <a href="{{ B }}/orcamento" title="Orçamento ativo{% if cesta_topo %}: {{ cesta_topo.nome }}{% endif %}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18l-2 12H5z"/><path d="M8 6V4h8v2"/></svg>
-        <span class="menu-txt">Orçamento</span> <span id="cesta-n" class="contador">{{ cesta_topo.n if cesta_topo else 0 }}</span>
+        <span class="menu-txt" id="cesta-nome">{{ (cesta_topo.nome|truncate(24, true, "…")) if cesta_topo else "Orçamento" }}</span> <span id="cesta-n" class="contador">{{ cesta_topo.n if cesta_topo else 0 }}</span>
       </a>
       <button type="button" id="tema" title="Tema: automático" aria-label="Alternar tema">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg>
         <span class="menu-txt" id="tema-txt">Auto</span>
       </button>
-      <a href="/importar" title="Importar referências">
+      <a href="{{ B }}/importar" title="Importar referências">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
         <span class="menu-txt">Importar</span>
       </a>

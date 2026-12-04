@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Composições próprias · Consulta Referências{% endblock %}
+{% block conteudo %}
+<div class="orc-topo">
+  <h1>Composições próprias</h1>
+  <input type="search" id="orc-filtro" class="orc-filtro" placeholder="Filtrar por código ou descrição" aria-label="Filtrar composições">
+  <details class="orc-novo">
+    <summary class="btn primario">+ Nova composição</summary>
+    <form method="post" action="{{ B }}/propria/nova" class="cartao orc-form">
+      <label>Descrição <input name="descricao" required placeholder="Ex.: Desobstrução de vaso sanitário"></label>
+      <label>Unidade <input name="unidade" value="UN" required></label>
+      <button class="btn primario">Criar e abrir</button>
+    </form>
+  </details>
+</div>
+<p class="nota">O custo usa a referência mais recente de cada item. Ao entrar num orçamento, o preço fica congelado no orçamento.</p>
+
+{% if lista %}
+<div class="orc-lista">
+  {% for c in lista %}
+  <article class="cartao orc" data-busca="{{ (c.codigo ~ ' ' ~ c.descricao)|lower }}">
+    <div class="orc-info">
+      <span class="tag tag-propria">{{ c.codigo }}</span>
+      <a class="orc-nome" href="{{ B }}/propria/{{ c.id }}">{{ c.descricao }}</a>
+      <small>{{ c.unidade }} · {{ c.n }} {{ 'item' if c.n == 1 else 'itens' }}{% if c.faltando %} · ⚠ {{ c.faltando }} sem preço{% endif %} · atualizada {{ c.atualizado_em|datahora }}</small>
+    </div>
+    <div class="orc-total"><small>Custo unitário</small><b>R$ {{ c.custo|num }}</b></div>
+    <div class="orc-acoes">
+      <a class="btn" href="{{ B }}/propria/{{ c.id }}">Abrir</a>
+      <form method="post" action="{{ B }}/propria/{{ c.id }}/duplicar"><button class="btn">Duplicar</button></form>
+      <form method="post" action="{{ B }}/propria/{{ c.id }}/excluir" onsubmit="return confirm('Excluir a composição {{ c.codigo }}? Orçamentos que já a usam não mudam.')">
+        <button class="btn perigo">Excluir</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<p class="vazio" id="orc-vazio" hidden>Nenhuma composição encontrada.</p>
+{% else %}
+<p class="vazio">Nenhuma composição própria ainda. Clique em <b>+ Nova composição</b>.</p>
+{% endif %}
+{% endblock %}

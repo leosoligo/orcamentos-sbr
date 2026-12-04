@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 from app import db
 
 BASE_DIR = Path(__file__).parent
+PREFIXO = "/ConsultaReferencias"  # caminho público (Tailscale Funnel) e local
 SOURCE_DIR = BASE_DIR.parent / "Source"
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -76,4 +77,13 @@ def fmt_datahora(s):
 
 templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, ref=fmt_ref,
                              jsonload=lambda s: json.loads(s) if s else {})
-templates.env.globals.update(cesta_atual=cesta_atual)
+def lista_cestas():
+    con = db.connect()
+    try:
+        return con.execute("""SELECT c.id, c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
+                              FROM cesta c ORDER BY c.atualizado_em DESC""").fetchall()
+    finally:
+        con.close()
+
+
+templates.env.globals.update(cesta_atual=cesta_atual, lista_cestas=lista_cestas, B=PREFIXO)

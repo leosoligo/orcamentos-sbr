@@ -1,5 +1,6 @@
 """Regras da cesta/orçamento, compartilhadas pelo site (app/usuario.py) e pelo MCP."""
 import io
+import json
 import re
 import unicodedata
 from datetime import datetime
@@ -13,7 +14,11 @@ from app.web import fmt_ref
 def localizar(con, base, codigo):
     """Composição ou insumo (base + código) na referência mais recente que o contém.
     Retorna (tipo 'C'|'I', linha) ou (None, None)."""
-    base = base.upper()
+    base = base.strip().upper()
+    if base in ("PROPRIA", "PRÓPRIA"):
+        from app import proprias
+        row = proprias.para_orcamento(con, codigo)
+        return ("C", row) if row else (None, None)
     for tipo, tabela, preco in (("C", "composicao", "custo"), ("I", "insumo", "preco")):
         row = con.execute(
             f"""SELECT t.*, t.{preco} AS preco_ref, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado
@@ -28,10 +33,11 @@ def adicionar(con, cesta_id, tipo, row, quantidade=1.0, preco=None):
     """Insere um item na cesta com o preço da referência (ou `preco`, se informado)."""
     ordem = con.execute("SELECT coalesce(max(ordem),0)+1 FROM cesta_item WHERE cesta_id=?", (cesta_id,)).fetchone()[0]
     cur = con.execute(
-        """INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia, extra)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (cesta_id, ordem, row["base"], tipo, row["codigo"], row["descricao"], row["unidade"],
-         row["preco_ref"] if preco is None else preco, quantidade, fmt_ref(row)))
+         row["preco_ref"] if preco is None else preco, quantidade,
+         *((row["referencia"], row["extra"]) if row["base"] == "PROPRIA" else (fmt_ref(row), None))))
     tocar(con, cesta_id)
     return cur.lastrowid
 
@@ -109,6 +115,45 @@ def gerar_excel(con, cesta_id):
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    # analítica congelada das composições próprias usadas no orçamento
+    proprias = [it for it in itens if it["base"] == "PROPRIA" and it["extra"]]
+    if proprias:
+        wp = wb.create_sheet("Composições próprias")
+        r = 1
+        vistos = set()
+        for it in proprias:
+            if it["codigo"] in vistos:
+                continue
+            vistos.add(it["codigo"])
+            ex = json.loads(it["extra"])
+            wp.cell(r, 1, f"{it['codigo']} - {it['descricao']} ({it['unidade']})").font = Font(bold=True, size=12)
+            r += 1
+            for col, txt in enumerate(["Base", "Código", "Descrição", "Unid.", "Coeficiente", "Preço unit.", "Total"], 1):
+                c = wp.cell(r, col, txt)
+                c.font, c.fill, c.border = Font(bold=True, color="FFFFFF"), azul, borda
+            r0 = r + 1
+            for sub_it in ex.get("itens", []):
+                r += 1
+                vals = [sub_it["base"], sub_it["codigo"], sub_it["descricao"], sub_it["unidade"],
+                        sub_it["coeficiente"], sub_it["preco"], f"=ROUND(E{r}*F{r},2)"]
+                for col, v in enumerate(vals, 1):
+                    c = wp.cell(r, col, v)
+                    c.border = borda
+                    c.alignment = Alignment(vertical="top", wrap_text=(col == 3))
+                wp.cell(r, 5).number_format = '0.0000####'
+                wp.cell(r, 6).number_format = wp.cell(r, 7).number_format = moeda
+            r += 1
+            wp.cell(r, 6, "Custo unit.").font = Font(bold=True)
+            c = wp.cell(r, 7, f"=SUM(G{r0}:G{r - 1})")
+            c.font, c.number_format, c.border = Font(bold=True), moeda, borda
+            r += 1
+            if ex.get("refs"):
+                wp.cell(r, 1, "Referências: " + "; ".join(ex["refs"])).font = Font(italic=True, size=9)
+            r += 2
+        for col, larg in zip("ABCDEFG", (9, 13, 70, 8, 12, 14, 14)):
+            wp.column_dimensions[col].width = larg
+        wp.page_setup.orientation = "landscape"
 
     buf = io.BytesIO()
     wb.save(buf)

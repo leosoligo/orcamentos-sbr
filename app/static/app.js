@@ -22,9 +22,9 @@
       ctrl?.abort();
       ctrl = new AbortController();
       try {
-        const r = await fetch("/buscar?" + qs, { signal: ctrl.signal });
+        const r = await fetch(B + "/buscar?" + qs, { signal: ctrl.signal });
         alvo.innerHTML = await r.text();
-        history.replaceState(null, "", qs ? "/pesquisa?" + qs : "/pesquisa");
+        history.replaceState(null, "", qs ? B + "/pesquisa?" + qs : B + "/pesquisa");
       } catch (e) { if (e.name !== "AbortError") console.error(e); }
     };
 
@@ -57,6 +57,7 @@
     t.textContent = msg; t.classList.add("on");
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1600);
   };
+  window.toast = toast;
   const copiar = async (texto) => {
     try {
       if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(texto); return true; }
@@ -99,11 +100,11 @@
     const [tipo, item_id] = (b.dataset.cesta || b.dataset.favorito).split(":");
     try {
       if (b.dataset.cesta) {
-        const r = await post("/cesta/adicionar", { tipo, item_id });
+        const r = await post(B + "/cesta/adicionar", { tipo, item_id });
         document.getElementById("cesta-n").textContent = r.n;
         toast(`Adicionado a “${r.nome}”`);
       } else {
-        const r = await post("/favorito", { tipo, item_id });
+        const r = await post(B + "/favorito", { tipo, item_id });
         b.setAttribute("aria-pressed", r.favorito);
         toast(r.favorito ? "Adicionado aos favoritos" : "Removido dos favoritos");
       }
@@ -143,7 +144,7 @@
       const tr = b.closest("tr");
       const id = tr.dataset.item;
       if (b.hasAttribute("data-remover")) {
-        await post(`/cesta/item/${id}/remover`);
+        await post(`${B}/cesta/item/${id}/remover`);
         tr.remove();
         const n = document.getElementById("cesta-n");
         n.textContent = Math.max(0, (+n.textContent || 1) - 1);
@@ -151,7 +152,7 @@
         const dir = +b.dataset.mover;
         const viz = dir < 0 ? tr.previousElementSibling : tr.nextElementSibling;
         if (!viz) return;
-        await post(`/cesta/item/${id}/mover`, { direcao: dir });
+        await post(`${B}/cesta/item/${id}/mover`, { direcao: dir });
         dir < 0 ? viz.before(tr) : viz.after(tr);
       }
       recalcular();
@@ -163,7 +164,7 @@
   const st = document.getElementById("status-importacao");
   if (st && st.dataset.rodando === "true") {
     const timer = setInterval(async () => {
-      const s = await (await fetch("/importar/status")).json();
+      const s = await (await fetch(B + "/importar/status")).json();
       const pre = st.querySelector(".log");
       if (pre) pre.textContent = s.log.join("\n");
       if (!s.rodando) { clearInterval(timer); setTimeout(() => location.reload(), 800); }
@@ -234,5 +235,84 @@
     for (const c of cartoes) { const ok = !q || c.dataset.busca.includes(q); c.hidden = !ok; vis += ok; }
     const v = document.getElementById("orc-vazio");
     if (v) v.hidden = vis > 0;
+  });
+})();
+
+// ---------- orçamento ativo (barra "Adicionando em")
+(() => {
+  const sel = document.getElementById("ativo-sel");
+  if (!sel) return;
+  let atual = sel.value;
+  sel.addEventListener("change", async () => {
+    if (sel.value === "novo") {
+      const nome = prompt("Nome do novo orçamento:");
+      if (!nome) { sel.value = atual; return; }
+      const f = document.createElement("form");
+      f.method = "post"; f.action = B + "/cesta/nova";
+      f.innerHTML = '<input name="nome">'; f.elements.nome.value = nome;
+      document.body.append(f); f.submit();
+      return;
+    }
+    try {
+      const r = await fetch(`${B}/cesta/${sel.value}/ativar`, { method: "POST" }).then((x) => x.json());
+      atual = sel.value;
+      document.getElementById("cesta-n").textContent = r.n;
+      const nm = document.getElementById("cesta-nome");
+      if (nm) nm.textContent = r.nome.length > 24 ? r.nome.slice(0, 23) + "…" : r.nome;
+      toast(`Orçamento ativo: “${r.nome}”`);
+    } catch { sel.value = atual; toast("Erro ao trocar o orçamento"); }
+  });
+})();
+
+// ---------- editor de composição própria
+(() => {
+  const box = document.getElementById("propria");
+  if (!box) return;
+  const post = (url, dados = {}) => fetch(url, { method: "POST", body: new URLSearchParams(dados) })
+    .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status); return r.json(); });
+  const num = (s) => { s = String(s || "").trim(); if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); const v = parseFloat(s); return isNaN(v) ? null : v; };
+  const brl = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const recalcular = () => {
+    let soma = 0;
+    box.querySelectorAll("tr[data-item]").forEach((tr) => {
+      const p = num(tr.dataset.preco.replace(".", ",")), c = num(tr.querySelector("[data-coef]").value);
+      const td = tr.querySelector("[data-total]");
+      if (p === null || c === null) { td.textContent = "—"; return; }
+      const t = Math.round((c * p + 1e-9) * 100) / 100; soma += t; td.textContent = "R$ " + brl(t);
+    });
+    const s = box.querySelector("[data-soma]"); if (s) s.textContent = "R$ " + brl(soma);
+  };
+  recalcular();
+  box.addEventListener("input", (e) => { if (e.target.matches("[data-coef]")) recalcular(); });
+  box.addEventListener("change", async (e) => {
+    const i = e.target;
+    try {
+      if (i.matches("[data-coef]")) { await post(i.dataset.coef, { coeficiente: i.value }); toast("Salvo"); }
+      else if (i.matches("[data-salvar]")) { await post(i.dataset.salvar, { [i.name]: i.value }); toast("Salvo"); }
+    } catch { toast("Erro ao salvar"); }
+  });
+  box.addEventListener("click", async (e) => {
+    const rm = e.target.closest("[data-remover]");
+    if (rm) { await post(rm.dataset.remover); rm.closest("tr").remove(); recalcular(); toast("Removido"); return; }
+    const add = e.target.closest("[data-propria-add]");
+    if (add) {
+      const [base, codigo] = add.dataset.propriaAdd.split(":");
+      const coef = prompt(`Coeficiente de ${base} ${codigo} (por ${box.querySelector('[name=unidade]').value}):`, "1");
+      if (coef === null) return;
+      try { await post(`${B}/propria/${box.dataset.id}/item`, { base, codigo, coeficiente: coef }); location.reload(); }
+      catch (err) { toast("Erro: " + err.message); }
+    }
+  });
+  // busca embutida (mesma busca do site, botões "+" incluem na composição)
+  const q = document.getElementById("propria-q"), res = document.getElementById("propria-res");
+  let timer, ctrl;
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      ctrl?.abort(); ctrl = new AbortController();
+      const p = new URLSearchParams({ q: q.value.trim(), modo: "propria" });
+      if (!q.value.trim()) { res.innerHTML = ""; return; }
+      try { res.innerHTML = await (await fetch(B + "/buscar?" + p, { signal: ctrl.signal })).text(); } catch {}
+    }, 250);
   });
 })();

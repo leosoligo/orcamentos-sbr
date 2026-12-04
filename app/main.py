@@ -8,10 +8,23 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db, search, usuario
-from app.web import BASE_DIR, get_con, templates
+from app import auth, db, proprias, search, usuario
+from app.web import BASE_DIR, PREFIXO, get_con, templates
 
 app = FastAPI(title="Consulta Referências", docs_url=None, redoc_url=None)
+
+
+async def asgi(scope, receive, send):
+    """Ponto de entrada do servidor: o app responde sob PREFIXO; "/" redireciona para lá."""
+    if scope["type"] in ("http", "websocket"):
+        path = scope["path"]
+        if path == PREFIXO or path.startswith(PREFIXO + "/"):
+            novo = path[len(PREFIXO):] or "/"
+            scope = dict(scope, path=novo, raw_path=novo.encode())
+        elif scope["type"] == "http":
+            await RedirectResponse(PREFIXO + "/")(scope, receive, send)
+            return
+    await app(scope, receive, send)
 app.middleware("http")(auth.middleware)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(usuario.router)
@@ -29,16 +42,23 @@ def _refs_selecionadas(con, base: str, ref: str):
     return todas, [r["id"] for r in ativas if not base or r["base"] == base]
 
 
-def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina):
+def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo=""):
     todas, ref_ids = _refs_selecionadas(con, base, ref)
     por_pagina = 50
     pagina = max(1, pagina)
-    total, linhas = search.buscar(con, q, ref_ids, tipo, unidade, classe,
-                                  limite=por_pagina, offset=(pagina - 1) * por_pagina)
+    if base == proprias.BASE:
+        total, linhas = 0, []
+    else:
+        total, linhas = search.buscar(con, q, ref_ids, tipo, unidade, classe,
+                                      limite=por_pagina, offset=(pagina - 1) * por_pagina)
+    # composições próprias entram no topo da 1ª página (não no editor de próprias: sem aninhamento)
+    lista_proprias = []
+    if q and modo != "propria" and base in ("", proprias.BASE) and tipo in ("", "C") and pagina == 1 and not ref.isdigit():
+        lista_proprias = proprias.buscar(con, q)
     tk = search.tokens(q)
     resultados = [dict(r, desc_hl=search.marcar(r["descricao"], tk)) for r in linhas]
-    return dict(q=q, base=base, ref=ref, tipo=tipo, unidade=unidade, classe=classe, pagina=pagina,
-                total=total, resultados=resultados, por_pagina=por_pagina,
+    return dict(q=q, base=base, ref=ref, tipo=tipo, unidade=unidade, classe=classe, pagina=pagina, modo=modo,
+                total=total + len(lista_proprias), proprias=lista_proprias, resultados=resultados, por_pagina=por_pagina,
                 paginas=(total + por_pagina - 1) // por_pagina,
                 referencias=todas, classes=search.classes(con, ref_ids),
                 favoritos=con.execute("SELECT * FROM favorito ORDER BY base, codigo").fetchall() if not q else [],
@@ -55,8 +75,8 @@ def index(request: Request, q: str = "", base: str = "", ref: str = "", tipo: st
 
 @app.get("/buscar", response_class=HTMLResponse)
 def buscar(request: Request, q: str = "", base: str = "", ref: str = "", tipo: str = "", unidade: str = "",
-           classe: str = "", pagina: int = 1, con=Depends(get_con)):
-    ctx = _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina)
+           classe: str = "", pagina: int = 1, modo: str = "", con=Depends(get_con)):
+    ctx = _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo)
     return templates.TemplateResponse(request, "_resultados.html", ctx)
 
 
@@ -176,17 +196,22 @@ def ir(ref_id: int, codigo: str, con=Depends(get_con)):
     for tabela, rota in (("composicao", "c"), ("insumo", "i")):
         row = con.execute(f"SELECT id FROM {tabela} WHERE ref_id=? AND codigo=?", (ref_id, codigo)).fetchone()
         if row:
-            return RedirectResponse(f"/{rota}/{row['id']}")
+            return RedirectResponse(f"{PREFIXO}/{rota}/{row['id']}")
     raise HTTPException(404, "Código não encontrado")
 
 
 @app.get("/abrir/{base}/{codigo}")
 def abrir(base: str, codigo: str, con=Depends(get_con)):
     """Abre base+código na referência mais recente que o contém (favoritos, recentes, cesta)."""
+    if base.upper() == proprias.BASE:
+        c = proprias.obter(con, codigo=codigo)
+        if c:
+            return RedirectResponse(f"{PREFIXO}/propria/{c['id']}")
+        raise HTTPException(404, "Composição própria não encontrada")
     for tabela, rota in (("composicao", "c"), ("insumo", "i")):
         row = con.execute(
             f"""SELECT t.id FROM {tabela} t JOIN referencia r ON r.id=t.ref_id
                 WHERE r.base=? AND t.codigo=? ORDER BY r.mes_ano DESC LIMIT 1""", (base, codigo)).fetchone()
         if row:
-            return RedirectResponse(f"/{rota}/{row['id']}")
+            return RedirectResponse(f"{PREFIXO}/{rota}/{row['id']}")
     raise HTTPException(404, "Código não encontrado nas referências importadas")

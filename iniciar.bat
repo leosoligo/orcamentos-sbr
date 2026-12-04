@@ -14,4 +14,4 @@ if errorlevel 1 (
   wscript.exe "%~dp0servidor_oculto.vbs"
   ping -n 4 127.0.0.1 >nul
 )
-start "" http://localhost:8000
+start "" http://localhost:8000/ConsultaReferencias

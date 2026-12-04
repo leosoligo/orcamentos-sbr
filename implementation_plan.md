@@ -215,3 +215,45 @@ Preview no navegador (claro/escuro, desktop e celular), criar/duplicar/excluir/a
 1. A lista de orçamentos vira a página inicial e a busca vai para `/pesquisa`? (recomendado: sim)
 2. Campos extras do orçamento: obra/cliente, status e observações — manter os três? (recomendado: sim)
 3. Incluir a tela dividida (C) agora ou deixar para depois? (recomendado: depois)
+
+---
+
+## 11. Fase 7 — Composições próprias, orçamento ativo, login com usuário e caminho /ConsultaReferencias (implementada em 04/12/2026; Funnel: / = início, /ConsultaReferencias = este app)
+
+### 11.1 Composições próprias
+- **Banco (tabelas novas, nada existente muda):**
+  - `comp_propria`: id, código sequencial `PROP-001`, descrição, unidade, observações, datas.
+  - `comp_propria_item`: composição própria, ordem, base (SINAPI/SETOP), tipo (C/I), código, descrição, unidade, **coeficiente**. Guarda base+código, como a cesta, para sobreviver a reimportações.
+- **Custo:** soma de coeficiente × preço, calculado com a referência mais recente de cada base (atualiza sozinho quando importar novas tabelas). Item cujo código sumiu da base aparece em destaque, sem preço.
+- **Telas:**
+  - `Composições próprias` no menu: lista (código, descrição, unidade, custo, nº de itens) com Nova / Abrir / Duplicar / Excluir.
+  - Editor: cabeçalho (descrição, unidade, obs) + tabela de itens com coeficiente editável e custo ao vivo + caixa de busca embutida (a mesma busca SINAPI/SETOP) com botão "+" para incluir insumo ou composição.
+  - Exemplo: "Desobstrução de vaso sanitário", un, com 88267 Encanador × 2 h e 88248 Auxiliar × 2 h.
+- **Uso no orçamento:** as próprias aparecem na pesquisa (selo "PRÓPRIA") e no botão "+ Orçamento". Ao entrar no orçamento, o preço é **congelado** (igual aos itens SINAPI/SETOP hoje) e fica editável.
+- **Excel:** quando o orçamento tiver composições próprias, a planilha ganha a aba **"Composições próprias"** com a analítica (itens, coeficientes, preços, total), no formato do modelo do Castelo d'Água.
+
+### 11.2 Orçamento ativo sempre visível
+- Cabeçalho mostra o **nome do orçamento ativo** (encurtado no celular) além do nº de itens.
+- Na pesquisa e nos detalhes, uma barra **"Adicionando em: [orçamento ▾]"** permite trocar o ativo sem sair da página. O aviso após o "+" já diz em qual orçamento entrou.
+
+### 11.3 Login com usuário e senha
+- Arquivo `~/.consultareferencias/acesso.json` com usuário e **hash** da senha (PBKDF2 com sal), não mais senha em texto.
+- Tela de login com usuário + senha; mesmas proteções de hoje (5 erros/min, cookie de 1 ano, localhost sem login).
+- Você define usuário e senha rodando `iniciar_acesso.bat` (pergunta no terminal). Assim eu não vejo a senha. Até você rodar, continua valendo a senha atual com o usuário que você escolher.
+- Ao trocar a senha, todos os aparelhos precisam entrar de novo.
+
+### 11.4 Caminho `desktop.tail8a116e.ts.net/ConsultaReferencias`
+- O app passa a responder sempre sob `/ConsultaReferencias` (também em `localhost:8000/ConsultaReferencias`; `localhost:8000/` redireciona). Todos os links, formulários, `fetch` e redirecionamentos passam a usar esse prefixo (~44 pontos).
+- Funnel: remover o handler `/` (hoje é este app) e criar `/ConsultaReferencias → http://127.0.0.1:8000/ConsultaReferencias`. Os outros apps (`/ventus`, `/inicio`, `/estakalc`, `/pilarkalc`, `/estructlab`, `/perfilkalc`) **não são tocados**.
+- A raiz `https://desktop.tail8a116e.ts.net/` deixa de abrir este app.
+- Links do MCP e atalho `iniciar.bat` atualizados.
+
+### 11.5 Ordem e verificação
+1. Caminho (mexe em todos os links; fazer primeiro) → 2. login → 3. orçamento ativo → 4. composições próprias.
+- Testes no preview (desktop/celular, claro/escuro), Excel aberto no Excel com a nova aba, link público com login, e os outros apps do Funnel continuando a responder. Backup do banco antes.
+
+### 11.6 Decisões para aprovar
+1. Caminho: app sempre sob `/ConsultaReferencias` e a raiz do Funnel deixa de apontar para ele? (recomendado: sim)
+2. Usuário e senha definidos por você no `iniciar_acesso.bat`, guardados com hash? (recomendado: sim)
+3. Composições próprias com custo atualizado pela referência mais recente e preço congelado ao entrar no orçamento? (recomendado: sim)
+4. Ferramentas MCP para criar/usar composições próprias pelo Claude: agora ou depois? (recomendado: depois)

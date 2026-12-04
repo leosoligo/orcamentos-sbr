@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ comp.codigo }} · Composição própria{% endblock %}
+{% block conteudo %}
+<div class="cesta-topo"><a href="{{ B }}/proprias" class="voltar">← Composições próprias</a></div>
+
+<article class="cartao" id="propria" data-id="{{ comp.id }}">
+  <div class="cesta-cab">
+    <span class="tag tag-propria">{{ comp.codigo }}</span>
+    <input class="cesta-nome" name="descricao" value="{{ comp.descricao }}" aria-label="Descrição" data-salvar="{{ B }}/propria/{{ comp.id }}/editar">
+    <label class="cesta-bdi">Unidade
+      <input name="unidade" value="{{ comp.unidade }}" data-salvar="{{ B }}/propria/{{ comp.id }}/editar">
+    </label>
+  </div>
+  <div class="cesta-meta">
+    <label class="meta-obs">Observações
+      <textarea name="obs" rows="2" placeholder="Opcional (premissas, produtividade adotada...)" data-salvar="{{ B }}/propria/{{ comp.id }}/editar">{{ comp.obs }}</textarea>
+    </label>
+  </div>
+
+  {% if itens %}
+  <table class="itens cesta-itens">
+    <thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Coeficiente</th><th class="n">Preço unit.</th><th class="n">Total</th><th></th></tr></thead>
+    <tbody>
+    {% for it in itens %}
+      <tr data-item="{{ it.id }}" data-preco="{{ it.preco if it.preco is not none else '' }}">
+        <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span>
+          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}">{{ it.codigo }}</a></td>
+        <td class="desc">{{ it.descricao }}{% if it.referencia %}<small class="det">{{ it.referencia }}</small>{% else %}<small class="det alerta">⚠ não encontrado nas referências importadas</small>{% endif %}</td>
+        <td class="un" data-label="Un">{{ it.unidade }}</td>
+        <td class="n" data-label="Coef."><input class="num" name="coeficiente" inputmode="decimal" value="{{ it.coeficiente|coef }}" data-coef="{{ B }}/propria/item/{{ it.id }}"></td>
+        <td class="n" data-label="Preço unit.">{{ ('R$ ' ~ it.preco|num) if it.preco is not none else '—' }}</td>
+        <td class="n forte" data-label="Total" data-total>—</td>
+        <td class="acoes-item"><button type="button" class="btn-mini perigo" data-remover="{{ B }}/propria/item/{{ it.id }}/remover" title="Remover">✕</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <dl class="cesta-totais"><div><dt>Custo unitário ({{ comp.unidade }})</dt><dd data-soma class="destaque">—</dd></div></dl>
+  <p class="nota">Total de cada linha = coeficiente × preço, arredondado a 2 casas. {% if refs %}Referências: {{ refs|join('; ') }}.{% endif %}</p>
+  {% else %}
+  <p class="vazio">Sem itens. Busque abaixo um insumo ou composição (ex.: <i>encanador</i>) e clique em <b>+</b>.</p>
+  {% endif %}
+
+  <h2>Incluir insumo ou composição</h2>
+  <div class="campo-busca">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="search" id="propria-q" placeholder="Código ou descrição (ex.: encanador, 88267)" aria-label="Buscar insumo ou composição">
+  </div>
+  <div id="propria-res"></div>
+
+  <div class="acoes">
+    <form method="post" action="{{ B }}/propria/{{ comp.id }}/duplicar"><button class="btn">Duplicar</button></form>
+    <form method="post" action="{{ B }}/propria/{{ comp.id }}/excluir" onsubmit="return confirm('Excluir a composição {{ comp.codigo }}? Orçamentos que já a usam não mudam.')">
+      <button class="btn perigo">Excluir composição</button>
+    </form>
+  </div>
+</article>
+{% endblock %}

@@ -10,7 +10,7 @@
 <h2>{{ titulo }}</h2>
 <ul class="lista compacta">
   {% for f in lista %}
-  <li class="res"><a class="res-link" href="/abrir/{{ f.base }}/{{ f.codigo }}">
+  <li class="res"><a class="res-link" href="{{ B }}/abrir/{{ f.base }}/{{ f.codigo }}">
     <span class="res-cab"><span class="tag tag-{{ f.base|lower }}">{{ f.base }}</span><span class="cod">{{ f.codigo }}</span></span>
     <span class="res-desc">{{ f.descricao }}</span>
     <span class="res-classe">{{ "Composição" if f.tipo == "C" else "Insumo" }}</span>
@@ -18,15 +18,39 @@
   {% endfor %}
 </ul>
 {% endfor %}
-{% elif not resultados %}
+{% elif not resultados and not proprias %}
 <div class="vazio"><p>Nada encontrado para <b>{{ q }}</b>.</p><p class="dica">Tente menos palavras ou remova filtros.</p></div>
 {% else %}
 <p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
 <ul class="lista">
+  {% for p in proprias %}
+  <li class="res">
+    <a href="{{ B }}/propria/{{ p.id }}" class="res-link">
+      <span class="res-cab">
+        <span class="tag tag-propria">Própria</span>
+        <span class="tag tag-tipo">Composição</span>
+        <span class="cod">{{ p.codigo }}</span>
+      </span>
+      <span class="res-desc">{{ p.descricao }}</span>
+      <span class="res-classe">{% if p.faltando %}⚠ {{ p.faltando }} item(ns) sem preço{% endif %}</span>
+      <span class="res-un">{{ p.unidade }}</span>
+      <span class="res-preco">R$ {{ p.custo|num }}</span>
+    </a>
+    <button type="button" class="btn-icone" title="Copiar (código, descrição, unidade, preço)"
+            data-copy="{{ p.codigo }}&#9;{{ p.descricao }}&#9;{{ p.unidade }}&#9;{{ p.custo|num }}&#9;PRÓPRIA">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+      <span class="sr">Copiar</span>
+    </button>
+    <button type="button" class="btn-icone" title="Adicionar ao orçamento" data-cesta="P:{{ p.id }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="sr">Adicionar ao orçamento</span>
+    </button>
+  </li>
+  {% endfor %}
   {% for r in resultados %}
   {% set ex = r.extra|jsonload %}
   <li class="res">
-    <a href="/{{ 'c' if r.tipo == 'C' else 'i' }}/{{ r.item_id }}" class="res-link">
+    <a href="{{ B }}/{{ 'c' if r.tipo == 'C' else 'i' }}/{{ r.item_id }}" class="res-link">
       <span class="res-cab">
         <span class="tag tag-{{ r.base|lower }}">{{ r.base }}</span>
         <span class="tag tag-tipo">{{ "Composição" if r.tipo == "C" else "Insumo" }}</span>
@@ -42,10 +66,17 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
       <span class="sr">Copiar</span>
     </button>
+    {% if modo == "propria" %}
+    <button type="button" class="btn-icone" title="Incluir na composição própria" data-propria-add="{{ r.base }}:{{ r.codigo }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="sr">Incluir na composição</span>
+    </button>
+    {% else %}
     <button type="button" class="btn-icone" title="Adicionar ao orçamento" data-cesta="{{ r.tipo }}:{{ r.item_id }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span class="sr">Adicionar ao orçamento</span>
     </button>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

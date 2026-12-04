@@ -19,9 +19,9 @@
         <tr>
           <td class="cod" data-label="">
             {% if it.comp_id %}
-              <button type="button" class="expandir" data-expand="/c/{{ it.comp_id }}/itens?nivel={{ (nivel|default(0)) + 1 }}" aria-expanded="false" title="Ver itens desta composição">▸</button>
-              <a href="/c/{{ it.comp_id }}">{{ it.codigo }}</a>
-            {% elif it.insumo_id %}<a href="/i/{{ it.insumo_id }}">{{ it.codigo }}</a>
+              <button type="button" class="expandir" data-expand="{{ B }}/c/{{ it.comp_id }}/itens?nivel={{ (nivel|default(0)) + 1 }}" aria-expanded="false" title="Ver itens desta composição">▸</button>
+              <a href="{{ B }}/c/{{ it.comp_id }}">{{ it.codigo }}</a>
+            {% elif it.insumo_id %}<a href="{{ B }}/i/{{ it.insumo_id }}">{{ it.codigo }}</a>
             {% else %}{{ it.codigo }}{% endif %}
           </td>
           <td class="desc">{{ it.descricao }}
