@@ -49,7 +49,7 @@ def cesta_atual(request):
     try:
         c = obter_cesta_ativa(con, request, criar=False, palpite=False)
         if c:
-            itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=?", (c["id"],)).fetchall()
+            itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=? AND nivel='item'", (c["id"],)).fetchall()
             c["total"] = orcamento.totais(c["bdi"], itens)[2]
         return c
     finally:
@@ -71,7 +71,7 @@ def obter_cesta_ativa(con, request, criar=True, palpite=True):
         row = con.execute("SELECT * FROM cesta WHERE id=?", (cur.lastrowid,)).fetchone()
     if not row:
         return None
-    n = con.execute("SELECT count(*) FROM cesta_item WHERE cesta_id=?", (row["id"],)).fetchone()[0]
+    n = con.execute("SELECT count(*) FROM cesta_item WHERE cesta_id=? AND nivel='item'", (row["id"],)).fetchone()[0]
     return dict(row, n=n)
 
 
@@ -87,7 +87,7 @@ templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, 
 def lista_cestas():
     con = db.connect()
     try:
-        return con.execute("""SELECT c.id, c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
+        return con.execute("""SELECT c.id, c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id AND i.nivel='item') n
                               FROM cesta c ORDER BY c.atualizado_em DESC""").fetchall()
     finally:
         con.close()

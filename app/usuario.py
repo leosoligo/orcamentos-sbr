@@ -53,7 +53,7 @@ def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form
 
 def _resumo_ativo(con, cesta_id):
     c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
-    itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=?", (cesta_id,)).fetchall()
+    itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=? AND nivel='item'", (cesta_id,)).fetchall()
     return dict(id=cesta_id, nome=c["nome"], os=c["os"], n=len(itens), total=orcamento.totais(c["bdi"], itens)[2])
 
 
@@ -85,22 +85,21 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
         cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone()
     cesta = dict(cesta) if cesta else obter_cesta_ativa(con, request)
     itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta["id"],)).fetchall()
-    cestas = con.execute(
-        """SELECT c.*, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
-           FROM cesta c ORDER BY c.atualizado_em DESC""").fetchall()
-    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=itens, cestas=cestas,
+    linhas, sem, com = orcamento.estruturar(cesta["bdi"], itens)
+    titulos = [l for l in linhas if l.get("nivel") == "titulo"]
+    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=linhas, titulos=titulos,
                                                                   status_lista=orcamento.STATUS))
     return _com_cookie(resp, cesta["id"])
 
 
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), json: str = Form(""),
+def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), como_json: str = Form("", alias="json"),
                con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
         cur = con.execute("INSERT INTO cesta (nome, os, bdi) VALUES (?,?,?)",
                           (nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0))
-    if json:  # criado pelo seletor do topo: fica ativo sem sair da página
+    if como_json:  # criado pelo seletor do topo: fica ativo sem sair da página
         return _com_cookie(JSONResponse(_resumo_ativo(con, cur.lastrowid)), cur.lastrowid)
     return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
 
@@ -117,7 +116,7 @@ def cesta_duplicar(cesta_id: int, con=Depends(get_con)):
 
 @router.post("/cesta/{cesta_id}/ativar")
 def cesta_ativar(cesta_id: int, con=Depends(get_con)):
-    c = con.execute("""SELECT c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id) n
+    c = con.execute("""SELECT c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id AND i.nivel='item') n
                        FROM cesta c WHERE c.id=?""", (cesta_id,)).fetchone()
     if not c:
         raise HTTPException(404)
@@ -151,12 +150,42 @@ def cesta_excluir(cesta_id: int, con=Depends(get_con)):
     return resp
 
 
+@router.post("/cesta/{cesta_id}/incluir")
+def cesta_incluir(cesta_id: int, tipo: str = Form(...), item_id: int = Form(...), titulo_id: int | None = Form(None),
+                  con=Depends(get_con)):
+    """Inclui pela busca da própria página do orçamento (neste orçamento, no macroitem escolhido)."""
+    if not con.execute("SELECT 1 FROM cesta WHERE id=?", (cesta_id,)).fetchone():
+        raise HTTPException(404)
+    if tipo == "P":
+        c = proprias.obter(con, item_id)
+        if not c:
+            raise HTTPException(404, "Composição própria não encontrada")
+        tipo, it = orcamento.localizar(con, proprias.BASE, c["codigo"])
+    else:
+        it = _item_cadastro(con, tipo, item_id)
+    with con:
+        novo = orcamento.adicionar(con, cesta_id, tipo, it, titulo_id=titulo_id)
+    return JSONResponse(dict(_resumo_ativo(con, cesta_id), item_id=novo))
+
+
+@router.post("/cesta/{cesta_id}/titulo")
+def cesta_titulo(cesta_id: int, nome: str = Form(...), con=Depends(get_con)):
+    if not con.execute("SELECT 1 FROM cesta WHERE id=?", (cesta_id,)).fetchone():
+        raise HTTPException(404)
+    with con:
+        tid = orcamento.criar_titulo(con, cesta_id, nome)
+    return JSONResponse({"id": tid})
+
+
 @router.post("/cesta/item/{item_id}")
-def cesta_item_editar(item_id: int, quantidade: str = Form(None), preco: str = Form(None), con=Depends(get_con)):
-    row = con.execute("SELECT cesta_id FROM cesta_item WHERE id=?", (item_id,)).fetchone()
+def cesta_item_editar(item_id: int, quantidade: str = Form(None), preco: str = Form(None), descricao: str = Form(None),
+                      con=Depends(get_con)):
+    row = con.execute("SELECT cesta_id, nivel FROM cesta_item WHERE id=?", (item_id,)).fetchone()
     if not row:
         raise HTTPException(404)
     with con:
+        if descricao is not None and row["nivel"] == "titulo" and descricao.strip():
+            con.execute("UPDATE cesta_item SET descricao=? WHERE id=?", (descricao.strip().upper(), item_id))
         if quantidade is not None:
             con.execute("UPDATE cesta_item SET quantidade=? WHERE id=?", (_num_form(quantidade) or 0, item_id))
         if preco is not None:
@@ -166,25 +195,18 @@ def cesta_item_editar(item_id: int, quantidade: str = Form(None), preco: str = F
 
 
 @router.post("/cesta/item/{item_id}/remover")
-def cesta_item_remover(item_id: int, con=Depends(get_con)):
+def cesta_item_remover(item_id: int, grupo: str = Form(""), con=Depends(get_con)):
     with con:
-        con.execute("DELETE FROM cesta_item WHERE id=?", (item_id,))
+        orcamento.remover(con, item_id, grupo=bool(grupo))
     return JSONResponse({"ok": True})
 
 
 @router.post("/cesta/item/{item_id}/mover")
 def cesta_item_mover(item_id: int, direcao: int = Form(...), con=Depends(get_con)):
-    """Troca a ordem com o vizinho de cima (-1) ou de baixo (+1)."""
-    it = con.execute("SELECT * FROM cesta_item WHERE id=?", (item_id,)).fetchone()
-    if not it:
-        raise HTTPException(404)
-    op, ordem = ("<", "DESC") if direcao < 0 else (">", "ASC")
-    viz = con.execute(f"SELECT * FROM cesta_item WHERE cesta_id=? AND ordem {op} ? ORDER BY ordem {ordem} LIMIT 1",
-                      (it["cesta_id"], it["ordem"])).fetchone()
-    if viz:
-        with con:
-            con.execute("UPDATE cesta_item SET ordem=? WHERE id=?", (viz["ordem"], it["id"]))
-            con.execute("UPDATE cesta_item SET ordem=? WHERE id=?", (it["ordem"], viz["id"]))
+    """Item: troca com o vizinho de cima (-1) ou de baixo (+1). Macroitem: move o grupo inteiro."""
+    with con:
+        if not orcamento.mover(con, item_id, direcao):
+            raise HTTPException(404)
     return JSONResponse({"ok": True})
 
 

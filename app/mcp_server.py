@@ -43,6 +43,8 @@ Regras:
   coeficientes. Crie com criar_composicao_propria só com códigos e coeficientes confirmados pelo usuário ou
   extraídos de composições oficiais (detalhar_composicao); nunca invente coeficiente. Elas entram no orçamento
   com adicionar_itens (base "PROPRIA"); o preço e a analítica ficam congelados no orçamento ao adicionar.
+- Para organizar o orçamento em etapas (1 PINTURA › 1.1, 1.2...), crie macroitens com criar_macroitem e informe
+  macroitem em cada item de adicionar_itens. A numeração é automática.
 """
 
 mcp = MCPServer(name="consulta-referencias", title="Consulta Referências SINAPI/SETOP", instructions=INSTRUCOES)
@@ -178,6 +180,7 @@ class ItemNovo(BaseModel):
     codigo: str = Field(description="Código da composição ou do insumo")
     quantidade: float = Field(description="Quantidade na unidade do item")
     preco: float | None = Field(None, description="Só para itens sem preço fixo (fórmula SETOP) ou se o usuário pedir outro preço")
+    macroitem: str | None = Field(None, description="Macroitem onde o item entra: número (\"2\") ou nome (\"PINTURA\"). Vazio = fim do orçamento")
 
 
 def _cesta(con, cesta_id):
@@ -194,7 +197,7 @@ def listar_cestas() -> list[dict]:
     try:
         out = []
         for c in con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC").fetchall():
-            itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=?", (c["id"],)).fetchall()
+            itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? AND nivel='item'", (c["id"],)).fetchall()
             _, sem, com = orcamento.totais(c["bdi"], itens)
             out.append(dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], itens=len(itens),
                             total_sem_bdi=sem, total_com_bdi=com, atualizado_em=c["atualizado_em"]))
@@ -210,12 +213,15 @@ def ver_cesta(cesta_id: int) -> dict:
     try:
         c = _cesta(con, cesta_id)
         itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta_id,)).fetchall()
-        linhas, sem, com = orcamento.totais(c["bdi"], [dict(i) for i in itens])
+        linhas, sem, com = orcamento.estruturar(c["bdi"], itens)
         return dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], total_sem_bdi=sem, total_com_bdi=com,
-                    itens=[dict(item_id=l["id"], ordem=k, base=l["base"], codigo=l["codigo"], descricao=l["descricao"],
+                    itens=[dict(item_id=l["id"], item=l["num"], macroitem=True, descricao=l["descricao"],
+                                subtotal_sem_bdi=l["subtotal_sem"], subtotal_com_bdi=l["subtotal_com"])
+                           if l.get("nivel") == "titulo" else
+                           dict(item_id=l["id"], item=l["num"], base=l["base"], codigo=l["codigo"], descricao=l["descricao"],
                                 unidade=l["unidade"], quantidade=l["quantidade"], preco=l["preco"],
                                 preco_com_bdi=l["preco_bdi"], total=l["total"], referencia=l["referencia"])
-                           for k, l in enumerate(linhas, 1)],
+                           for l in linhas],
                     link=f"{URL}/cesta?id={c['id']}")
     finally:
         con.close()
@@ -260,6 +266,12 @@ def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
         _cesta(con, cesta_id)
         with con:
             for it in itens:
+                titulo_id = None
+                if it.macroitem:
+                    titulo_id = orcamento.titulo_por_ref(con, cesta_id, it.macroitem)
+                    if not titulo_id:
+                        erros.append(f"{it.base} {it.codigo}: macroitem \"{it.macroitem}\" não existe (crie com criar_macroitem)")
+                        continue
                 tipo, row = orcamento.localizar(con, it.base, it.codigo)
                 if not tipo:
                     erros.append(f"{it.base} {it.codigo}: não encontrado")
@@ -268,12 +280,26 @@ def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
                     erros.append(f"{it.base} {it.codigo}: sem preço fixo ({_extra(row).get('custo_formula') or 'sem custo'}); "
                                  "informe preco")
                     continue
-                item_id = orcamento.adicionar(con, cesta_id, tipo, row, it.quantidade, it.preco)
+                item_id = orcamento.adicionar(con, cesta_id, tipo, row, it.quantidade, it.preco, titulo_id=titulo_id)
                 adicionados.append(dict(item_id=item_id, base=row["base"], codigo=row["codigo"], unidade=row["unidade"],
                                         quantidade=it.quantidade, preco=it.preco if it.preco is not None else row["preco_ref"]))
     finally:
         con.close()
     return dict(adicionados=adicionados, erros=erros, cesta=ver_cesta(cesta_id))
+
+
+@mcp.tool(annotations=ESCRITA)
+def criar_macroitem(cesta_id: int, nome: str) -> dict:
+    """Cria um macroitem (título de grupo, ex.: "PINTURA") no fim da cesta. A numeração (1, 1.1, 1.2...) é automática.
+    Depois inclua os serviços nele com adicionar_itens informando macroitem."""
+    con = _con()
+    try:
+        _cesta(con, cesta_id)
+        with con:
+            tid = orcamento.criar_titulo(con, cesta_id, nome)
+        return dict(macroitem_id=tid, cesta=ver_cesta(cesta_id))
+    finally:
+        con.close()
 
 
 @mcp.tool(annotations=ESCRITA)

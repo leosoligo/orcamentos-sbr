@@ -3,11 +3,6 @@
 {% block conteudo %}
 <div class="cesta-topo">
   <a href="{{ B }}/" class="voltar">← Orçamentos</a>
-  <label class="cesta-escolha">Trocar de orçamento
-    <select onchange="location.href='{{ B }}/orcamento?id=' + this.value">
-      {% for c in cestas %}<option value="{{ c.id }}" {% if c.id == cesta.id %}selected{% endif %}>{{ c.nome }} ({{ c.n }})</option>{% endfor %}
-    </select>
-  </label>
 </div>
 
 <article class="cartao" id="cesta" data-id="{{ cesta.id }}">
@@ -31,16 +26,29 @@
     </label>
   </div>
 
+  <div id="cesta-tabela">
   {% if itens %}
   <table class="itens cesta-itens">
     <thead><tr>
-      <th>#</th><th>Código</th><th>Descrição</th><th>Un</th>
+      <th>Item</th><th>Código</th><th>Descrição</th><th>Un</th>
       <th class="n">Quant.</th><th class="n">Preço unit.</th><th class="n">Total</th><th></th>
     </tr></thead>
     <tbody>
     {% for it in itens %}
-      <tr data-item="{{ it.id }}">
-        <td class="n ordem">{{ loop.index }}</td>
+      {% if it.nivel == "titulo" %}
+      <tr class="macro" data-item="{{ it.id }}" data-titulo>
+        <td class="ordem">{{ it.num }}</td>
+        <td colspan="5"><input class="macro-nome" name="descricao" value="{{ it.descricao }}" aria-label="Nome do macroitem" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="n forte" data-subtotal title="Subtotal com BDI">—</td>
+        <td class="acoes-item">
+          <button type="button" class="btn-mini" data-mover="-1" title="Subir o grupo">↑</button>
+          <button type="button" class="btn-mini" data-mover="1" title="Descer o grupo">↓</button>
+          <button type="button" class="btn-mini perigo" data-remover title="Excluir macroitem">✕</button>
+        </td>
+      </tr>
+      {% else %}
+      <tr data-item="{{ it.id }}"{% if it.titulo_id %} data-grupo="{{ it.titulo_id }}"{% endif %}>
+        <td class="ordem">{{ it.num }}</td>
         <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span>
           <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}">{{ it.codigo }}</a></td>
         <td class="desc">{{ it.descricao }}<small class="det">{{ it.referencia }}</small></td>
@@ -54,6 +62,7 @@
           <button type="button" class="btn-mini perigo" data-remover title="Remover">✕</button>
         </td>
       </tr>
+      {% endif %}
     {% endfor %}
     </tbody>
   </table>
@@ -63,8 +72,26 @@
   </dl>
   <p class="nota">Preço c/ BDI arredondado a 2 casas por item, igual à planilha exportada. Quantidade e preço são salvos ao sair do campo.</p>
   {% else %}
-  <p class="vazio">Orçamento vazio. Use o botão <b>+</b> nos resultados da busca ou <b>+ Orçamento</b> no detalhe de um item.</p>
+  <p class="vazio">Orçamento vazio. Crie macroitens (ex.: <i>Pintura</i>) e inclua serviços pela busca abaixo.</p>
   {% endif %}
+  <select id="incluir-em-opcoes" hidden>
+    <option value="">Fim do orçamento</option>
+    {% for t in titulos %}<option value="{{ t.id }}">{{ t.num }} - {{ t.descricao }}</option>{% endfor %}
+  </select>
+  </div>
+
+  <section class="incluir">
+    <div class="incluir-barra">
+      <h2>Incluir serviço</h2>
+      <label>Incluir em <select id="incluir-em"></select></label>
+      <button type="button" class="btn" id="novo-macro">+ Macroitem</button>
+    </div>
+    <div class="campo-busca">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="incluir-q" placeholder="Código ou descrição (ex.: pintura latex, 88489, PROP-001)" aria-label="Buscar serviço para incluir">
+    </div>
+    <div id="incluir-res"></div>
+  </section>
 
   <div class="acoes">
     <a class="btn primario" href="{{ B }}/cesta/{{ cesta.id }}/excel">⬇ Exportar Excel</a>

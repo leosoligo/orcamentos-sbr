@@ -109,98 +109,130 @@
     } catch { toast("Erro — tente novamente"); }
   });
 
-  // ---------- página da cesta
+  // ---------- página do orçamento (macroitens, numeração, busca embutida)
   const cesta = document.getElementById("cesta");
   if (cesta) {
+    const cid = cesta.dataset.id;
     const recalcular = () => {
       const bdi = (lerNum(cesta.querySelector("[data-bdi]").value) || 0) / 100;
-      let soma = 0, somaBdi = 0;
-      cesta.querySelectorAll("tr[data-item]").forEach((tr, k) => {
-        tr.querySelector(".ordem").textContent = k + 1;
+      let soma = 0, somaBdi = 0, titulo = null, sub = 0, nt = 0, ni = 0;
+      const fecharGrupo = () => { if (titulo) titulo.querySelector("[data-subtotal]").textContent = "R$ " + brl(sub); };
+      cesta.querySelectorAll("#cesta-tabela tr[data-item]").forEach((tr) => {
+        if (tr.hasAttribute("data-titulo")) {
+          fecharGrupo(); titulo = tr; sub = 0; nt += 1; ni = 0;
+          tr.querySelector(".ordem").textContent = nt;
+          return;
+        }
+        ni += 1;
+        tr.querySelector(".ordem").textContent = titulo ? `${nt}.${ni}` : ni;
         const q = lerNum(tr.querySelector("[name=quantidade]").value) || 0;
         const p = lerNum(tr.querySelector("[name=preco]").value);
         const cel = tr.querySelector("[data-total]");
         if (isNaN(p)) { cel.textContent = "—"; return; }
-        const pBdi = Math.round(p * (1 + bdi) * 100) / 100;
-        soma += Math.round(q * p * 100) / 100;
-        somaBdi += Math.round(q * pBdi * 100) / 100;
-        cel.textContent = brl(Math.round(q * pBdi * 100) / 100);
+        const r2 = (v) => Math.round((v + 1e-9) * 100) / 100;  // mesmo arredondamento do servidor/planilha
+        const pBdi = r2(p * (1 + bdi));
+        const tot = r2(q * pBdi);
+        soma += r2(q * p);
+        somaBdi += tot; sub += tot;
+        cel.textContent = brl(tot);
       });
+      fecharGrupo();
       cesta.querySelector("[data-soma]") && (cesta.querySelector("[data-soma]").textContent = "R$ " + brl(soma));
       cesta.querySelector("[data-soma-bdi]") && (cesta.querySelector("[data-soma-bdi]").textContent = "R$ " + brl(somaBdi));
     };
-    cesta.addEventListener("input", recalcular);
+    // "Incluir em": opções vêm da tabela (macroitens atuais); a escolha fica guardada por orçamento
+    const incluirEm = document.getElementById("incluir-em");
+    const chave = "incluir-em-" + cid;
+    const opcoes = () => {
+      const atual = incluirEm.value || sessionStorage.getItem(chave) || "";
+      incluirEm.innerHTML = document.getElementById("incluir-em-opcoes").innerHTML;
+      incluirEm.value = [...incluirEm.options].some((o) => o.value === atual) ? atual : "";
+    };
+    incluirEm.addEventListener("change", () => sessionStorage.setItem(chave, incluirEm.value));
+    // recarrega só a tabela, sem perder a busca
+    const atualizar = async (focar) => {
+      const html = await (await fetch(`${B}/orcamento?id=${cid}`)).text();
+      const novo = new DOMParser().parseFromString(html, "text/html").getElementById("cesta-tabela");
+      document.getElementById("cesta-tabela").replaceWith(novo);
+      opcoes(); recalcular();
+      if (focar) {
+        const tr = cesta.querySelector(`tr[data-item="${focar}"]`);
+        if (tr) {
+          tr.classList.add("novo"); tr.scrollIntoView({ block: "center", behavior: "smooth" });
+          const i = tr.querySelector("[name=quantidade], .macro-nome"); i?.focus(); i?.select();
+        }
+      }
+    };
+    cesta.addEventListener("input", (e) => { if (!e.target.closest(".incluir")) recalcular(); });
     cesta.addEventListener("change", async (e) => {
       const i = e.target.closest("[data-salvar]");
       if (!i) return;
-      try { await post(i.dataset.salvar, { [i.name]: i.value }); toast("Salvo"); }
-      catch { toast("Erro ao salvar"); }
+      try {
+        await post(i.dataset.salvar, { [i.name]: i.value }); toast("Salvo");
+        if (i.classList.contains("macro-nome")) await atualizar();
+      } catch { toast("Erro ao salvar"); }
     });
     cesta.addEventListener("click", async (e) => {
+      const add = e.target.closest("[data-orc-add]");
+      if (add) {
+        const [tipo, item_id] = add.dataset.orcAdd.split(":");
+        const dados = { tipo, item_id };
+        if (incluirEm.value) dados.titulo_id = incluirEm.value;
+        try {
+          const r = await post(`${B}/cesta/${cid}/incluir`, dados);
+          document.getElementById("cesta-n").textContent = r.n;
+          await atualizar(r.item_id);
+          toast(`Incluído em ${incluirEm.selectedOptions[0]?.textContent || "orçamento"}`);
+        } catch { toast("Erro ao incluir"); }
+        return;
+      }
       const b = e.target.closest("[data-mover], [data-remover]");
       if (!b) return;
       const tr = b.closest("tr");
       const id = tr.dataset.item;
-      if (b.hasAttribute("data-remover")) {
-        await post(`${B}/cesta/item/${id}/remover`);
-        tr.remove();
-        const n = document.getElementById("cesta-n");
-        n.textContent = Math.max(0, (+n.textContent || 1) - 1);
-      } else {
-        const dir = +b.dataset.mover;
-        const viz = dir < 0 ? tr.previousElementSibling : tr.nextElementSibling;
-        if (!viz) return;
-        await post(`${B}/cesta/item/${id}/mover`, { direcao: dir });
-        dir < 0 ? viz.before(tr) : viz.after(tr);
-      }
-      recalcular();
+      try {
+        if (b.hasAttribute("data-remover")) {
+          const dados = {};
+          if (tr.hasAttribute("data-titulo")) {
+            const temItens = cesta.querySelector(`tr[data-grupo="${id}"]`);
+            if (temItens) {
+              const r = prompt("Excluir macroitem:\n1 - só o título (os itens passam para o grupo anterior)\n2 - o grupo todo, com os itens", "1");
+              if (r === null || !["1", "2"].includes(r.trim())) return;
+              if (r.trim() === "2") dados.grupo = 1;
+            }
+          }
+          await post(`${B}/cesta/item/${id}/remover`, dados);
+        } else {
+          await post(`${B}/cesta/item/${id}/mover`, { direcao: +b.dataset.mover });
+        }
+        await atualizar();
+        const n = cesta.querySelectorAll("#cesta-tabela tr[data-item]:not([data-titulo])").length;
+        document.getElementById("cesta-n").textContent = n;
+      } catch { toast("Erro — tente novamente"); }
     });
+    document.getElementById("novo-macro").addEventListener("click", async () => {
+      const nome = prompt("Nome do macroitem (ex.: Pintura):");
+      if (!nome || !nome.trim()) return;
+      const r = await post(`${B}/cesta/${cid}/titulo`, { nome });
+      await atualizar();
+      incluirEm.value = String(r.id); sessionStorage.setItem(chave, incluirEm.value);
+      toast("Macroitem criado — os próximos serviços entram nele");
+    });
+    // busca embutida
+    const q = document.getElementById("incluir-q"), res = document.getElementById("incluir-res");
+    let timer, ctrl;
+    q.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        ctrl?.abort(); ctrl = new AbortController();
+        if (!q.value.trim()) { res.innerHTML = ""; return; }
+        const p = new URLSearchParams({ q: q.value.trim(), modo: "orcamento" });
+        try { res.innerHTML = await (await fetch(B + "/buscar?" + p, { signal: ctrl.signal })).text(); } catch { /* cancelada */ }
+      }, 250);
+    });
+    opcoes();
     recalcular();
   }
-
-  // ---------- acompanhamento da importação
-  const st = document.getElementById("status-importacao");
-  if (st && st.dataset.rodando === "true") {
-    const timer = setInterval(async () => {
-      const s = await (await fetch(B + "/importar/status")).json();
-      const pre = st.querySelector(".log");
-      if (pre) pre.textContent = s.log.join("\n");
-      if (!s.rodando) { clearInterval(timer); setTimeout(() => location.reload(), 800); }
-    }, 1000);
-  }
-
-  // ---------- calculadora de custo em função da distância (SETOP transporte: "aX + b")
-  document.querySelectorAll("[data-formula]").forEach((box) => {
-    const m = box.dataset.formula.match(/([\d.,]+)\s*X\s*\+\s*([\d.,]+)/i);
-    if (!m) return box.remove();
-    const n = (s) => parseFloat(s.replace(/\./g, "").replace(",", "."));
-    const [a, b] = [n(m[1]), n(m[2])];
-    const out = box.querySelector("[data-resultado]");
-    box.querySelector("input").addEventListener("input", (e) => {
-      const x = parseFloat(e.target.value);
-      out.textContent = isNaN(x) ? "—" : "R$ " + (a * x + b).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    });
-  });
-
-  // ---------- expandir subcomposição dentro da tabela
-  document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-expand]");
-    if (!b) return;
-    const tr = b.closest("tr");
-    const aberto = b.getAttribute("aria-expanded") === "true";
-    if (aberto) {
-      tr.nextElementSibling?.classList.contains("sub-linha") && tr.nextElementSibling.remove();
-      b.setAttribute("aria-expanded", "false");
-      return;
-    }
-    b.setAttribute("aria-expanded", "true");
-    const sub = document.createElement("tr");
-    sub.className = "sub-linha";
-    sub.innerHTML = `<td colspan="6"><small>Carregando…</small></td>`;
-    tr.after(sub);
-    const r = await fetch(b.dataset.expand);
-    sub.firstElementChild.innerHTML = r.ok ? await r.text() : "<small>Erro ao carregar</small>";
-  });
 })();
 
 // ---------- tema: automático -> claro -> escuro

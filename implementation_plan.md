@@ -281,3 +281,34 @@ filtro, o nome no menu é cortado e nada no **+** diz para onde o item vai.
 Sem mudança no banco. Arquivos: `base.html`, `_ativo.html` (vira o painel), `orcamentos.html`, `cesta.html`, `app.js`,
 `app.css`, rota nova `GET /cesta/resumo` (JSON da lista para o painel) e `POST /cesta/item/{id}/remover` reaproveitado no
 **Desfazer**.
+
+## 13. Fase 9 — Busca dentro do orçamento e macroitens (implementada em 04/12/2026)
+
+### 13.1 Incluir serviços direto no orçamento
+- Na página do orçamento, abaixo da tabela, um bloco **"Incluir serviço"** igual ao das composições próprias: campo de busca
+  com resultados ao digitar (SINAPI, SETOP e próprias) e botão **+** em cada resultado.
+- O **+** inclui o item **neste orçamento** (o que está aberto, não importa qual é o ativo), com quantidade 1, no fim do
+  macroitem escolhido em **"Incluir em: [macroitem ▾]"**. A página rola até a linha nova e põe o cursor na quantidade.
+- Preço congelado no momento da inclusão, como hoje.
+- O select **"Trocar de orçamento"** no topo da página sai (o seletor do cabeçalho já faz isso).
+
+### 13.2 Macroitens com numeração automática
+- **Banco (aditivo):** coluna `cesta_item.nivel` (`'item'` | `'titulo'`). Um macroitem é uma linha `titulo` só com a
+  descrição. Os itens abaixo dele, até o próximo macroitem, pertencem a ele. Nada existente muda; orçamentos atuais seguem
+  sem macroitem.
+- **Numeração calculada pela ordem**, nunca gravada: macroitens `1`, `2`, `3`…; itens `1.1`, `1.2`, `2.1`…
+  Itens antes do primeiro macroitem ficam `1`, `2`… sem grupo. Mover, inserir ou excluir renumera na hora.
+- **Tela:**
+  - botão **+ Macroitem** (pede o nome, por exemplo "Pintura"), inserido no fim;
+  - a linha do macroitem fica em destaque, com nome editável, **subtotal** (com BDI) e botões ↑ ↓ ✕;
+  - ↑ ↓ num macroitem **movem o grupo inteiro** (título e itens); nos itens, movem a linha e podem passar de um grupo a outro;
+  - excluir um macroitem pergunta se apaga só o título (os itens sobem para o grupo anterior) ou o grupo todo.
+- **Excel:** coluna Item com `1`, `1.1`…; linha do macroitem em negrito com fundo e subtotal por fórmula; o TOTAL soma só os
+  itens, então não conta subtotal em dobro.
+- **MCP:** `criar_macroitem(cesta_id, nome)`. `adicionar_itens` recebe `macroitem` (nome ou número) opcional. `ver_cesta`
+  devolve a numeração e os subtotais.
+
+### 13.3 Perguntas
+1. **Um nível de macroitem basta** (1 › 1.1), ou precisa de submacroitem (1 › 1.1 › 1.1.1)? Recomendo um nível agora; o
+   banco já fica preparado para um segundo nível.
+2. Ao incluir pela busca do orçamento, **quantidade 1 com o cursor no campo** (recomendado) ou perguntar a quantidade antes?

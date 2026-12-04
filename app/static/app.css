@@ -340,3 +340,20 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 .det.alerta { color: #c0392b; }
 #propria-res { margin-top: 8px; }
 #propria h2 { margin-top: 1.4rem; }
+
+/* ---------- orçamento: macroitens e busca embutida */
+.cesta-itens tr.macro td { background: var(--sup2); border-top: 2px solid var(--pri); font-weight: 700; }
+.cesta-itens tr.macro .ordem { color: var(--pri); }
+.macro-nome { width: 100%; box-sizing: border-box; border: 1px solid transparent; background: transparent; color: var(--txt);
+  font: inherit; font-weight: 700; padding: 5px 8px; border-radius: 6px; text-transform: uppercase; }
+.macro-nome:hover, .macro-nome:focus { border-color: var(--borda); background: var(--sup); }
+.cesta-itens .ordem { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--txt2); }
+.cesta-itens tr.novo td { animation: novo 2.4s ease; }
+@keyframes novo { 0%, 40% { background: var(--mark); } }
+.incluir { margin-top: 1.4rem; border-top: 1px solid var(--borda); padding-top: 1rem; }
+.incluir-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.incluir-barra h2 { margin: 0; font-size: 1.05rem; }
+.incluir-barra label { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--txt2); }
+.incluir-barra select { padding: 6px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; max-width: 320px; }
+#incluir-res { margin-top: 8px; }
+@media (max-width: 759px) { .cesta-itens tr.macro td[colspan] { display: block; } }
