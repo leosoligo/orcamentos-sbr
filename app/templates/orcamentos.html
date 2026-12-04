@@ -21,14 +21,14 @@
   <article class="cartao orc" data-busca="{{ (o.nome ~ ' ' ~ o.os)|lower }}">
     <div class="orc-info">
       <a class="orc-nome" href="{{ B }}/orcamento?id={{ o.id }}">{{ o.nome }}</a>
-      {% if o.id == ativa_id %}<span class="tag tag-ativo" title="Os itens adicionados pela pesquisa vão para este orçamento">✓ Ativo</span>{% endif %}
+      {% if o.id == ativa_id %}<span class="tag tag-ativo" title="Os itens adicionados pela pesquisa vão para este orçamento">✓ Orçamento ativo</span>{% endif %}
       <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>
       {% if o.os %}<small>OS {{ o.os }}</small>{% endif %}
       <small>{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · atualizado {{ o.atualizado_em|datahora }}</small>
     </div>
     <div class="orc-total"><small>Total com BDI</small><b>R$ {{ o.total_com|num }}</b></div>
     <div class="orc-acoes">
-      {% if o.id != ativa_id %}<button type="button" class="btn" data-usar="{{ o.id }}" title="Os itens adicionados pela pesquisa vão para este orçamento">Usar para adicionar</button>{% endif %}
+      {% if o.id != ativa_id %}<button type="button" class="btn" data-usar="{{ o.id }}" title="Os itens adicionados pela pesquisa passam a ir para este orçamento">Definir como ativo</button>{% endif %}
       <a class="btn" href="{{ B }}/orcamento?id={{ o.id }}">Abrir</a>
       <form method="post" action="{{ B }}/cesta/{{ o.id }}/duplicar"><button class="btn" title="Duplicar">Duplicar</button></form>
       <a class="btn" href="{{ B }}/cesta/{{ o.id }}/excel" title="Exportar Excel">Excel</a>

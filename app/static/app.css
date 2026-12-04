@@ -286,13 +286,13 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 /* ---------- barra do orçamento ativo */
 /* ---------- seletor do orçamento ativo (cabeçalho) */
 .seletor { position: relative; }
-.menu .seletor-btn { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .28); padding: 4px 10px; gap: 8px; text-align: left; max-width: 360px; }
+.menu .seletor-btn { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .28); padding: 4px 10px; gap: 8px; text-align: left; max-width: 460px; }
 .menu .seletor-btn:hover { background: rgba(255, 255, 255, .22); }
 .seletor-btn svg { width: 18px; height: 18px; flex: none; }
 .seletor-btn .seta { width: 14px; height: 14px; opacity: .8; }
 .seletor-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
-.seletor-txt small { font-size: .7rem; opacity: .9; text-transform: uppercase; letter-spacing: .3px; }
-.seletor-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; font-weight: 600; }
+.seletor-txt small { font-size: .74rem; color: inherit; opacity: 1; font-weight: 500; }
+.seletor-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; font-weight: 600; }
 .seletor-total { font-size: .8rem; opacity: .9; white-space: nowrap; }
 .menu .seletor-btn.vazio { background: #f6c343; color: #3a2a00; border-color: #f6c343; }
 .seletor-btn.pulso .contador { animation: pulso .6s ease; }
