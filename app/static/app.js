@@ -394,7 +394,8 @@
       const p = num(tr.dataset.preco.replace(".", ",")), c = num(tr.querySelector("[data-coef]").value);
       const td = tr.querySelector("[data-total]");
       if (p === null || c === null) { td.textContent = "—"; return; }
-      const t = c * p; soma += t; td.textContent = "R$ " + brl(t);
+      const t = c * p; soma += t;
+      td.textContent = "R$ " + t.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     });
     const s = box.querySelector("[data-soma]"); if (s) s.textContent = "R$ " + brl(Math.round((soma + 1e-9) * 100) / 100);
   };

@@ -280,7 +280,8 @@ def gerar_excel(con, cesta_id):
                     c.border = borda
                     c.alignment = Alignment(vertical="top", wrap_text=(col == 3))
                 wp.cell(r, 5).number_format = '0.0000####'
-                wp.cell(r, 6).number_format = wp.cell(r, 7).number_format = moeda
+                wp.cell(r, 6).number_format = moeda
+                wp.cell(r, 7).number_format = '#,##0.0000' if ex.get("arredonda") == "total" else moeda
             r += 1
             wp.cell(r, 6, "Custo unit.").font = Font(bold=True)
             c = wp.cell(r, 7, f"=ROUND(SUM(G{r0}:G{r - 1}),2)")
