@@ -41,7 +41,8 @@ Regras:
   calcule e informe o preço no campo preco ao adicionar.
 - Composições próprias (base PROPRIA, código PROP-001...) são montadas com insumos/composições SINAPI e SETOP e
   coeficientes. Crie com criar_composicao_propria só com códigos e coeficientes confirmados pelo usuário ou
-  extraídos de composições oficiais (detalhar_composicao); nunca invente coeficiente. Elas entram no orçamento
+  extraídos de composições oficiais (detalhar_composicao); nunca invente coeficiente. Para uma composição
+  semelhante a uma oficial, use copiar_composicao_oficial e ajuste com editar_composicao_propria. Elas entram no orçamento
   com adicionar_itens (base "PROPRIA"); o preço e a analítica ficam congelados no orçamento ao adicionar.
 - Para organizar o orçamento em etapas (1 PINTURA › 1.1, 1.2...), crie macroitens com criar_macroitem e informe
   macroitem em cada item de adicionar_itens. A numeração é automática.
@@ -373,7 +374,8 @@ def _detalhe_propria(con, comp_id):
                 custo_unitario=r["custo"], itens_sem_preco=r["faltando"], referencias=r["refs"],
                 itens=[dict(base=i["base"], tipo="composicao" if i["tipo"] == "C" else "insumo", codigo=i["codigo"],
                             descricao=i["descricao"], unidade=i["unidade"], coeficiente=i["coeficiente"],
-                            preco_unitario=i["preco"], total=i["total"]) for i in r["itens"]],
+                            preco_unitario=i["preco"], total=round(i["total"], 4) if i["total"] is not None else None)
+                            for i in r["itens"]],
                 link=f"{URL}/propria/{c['id']}")
 
 
@@ -410,6 +412,26 @@ def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropr
             cid, codigo, erros = proprias.criar(con, descricao, unidade, obs,
                                                 [(i.base, i.codigo, i.coeficiente) for i in itens])
         return dict(criada=codigo, erros=erros, composicao=_detalhe_propria(con, cid))
+    finally:
+        con.close()
+
+
+@mcp.tool(annotations=ESCRITA)
+def copiar_composicao_oficial(codigo: str, base: str = "SINAPI") -> dict:
+    """Cria uma composição própria editável a partir de uma composição oficial SINAPI ou SETOP (mesmos itens e
+    coeficientes). Use para montar composições semelhantes: copie e depois ajuste com editar_composicao_propria.
+    SETOP: equipamento e mão de obra viram coeficiente por unidade (÷ produção da equipe), como na planilha oficial."""
+    con = _con()
+    try:
+        tipo, c = orcamento.localizar(con, base, codigo)
+        if tipo != "C" or base.upper() not in ("SINAPI", "SETOP"):
+            return dict(erro=f"Composição {codigo} não encontrada na base {base}.")
+        with con:
+            novo, erro = proprias.copiar_oficial(con, c["id"])
+        if erro:
+            return dict(erro=erro)
+        d = _detalhe_propria(con, novo)
+        return dict(criada=d["codigo"], custo_oficial=c["custo"], composicao=d)
     finally:
         con.close()
 

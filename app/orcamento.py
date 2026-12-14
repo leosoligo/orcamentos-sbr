@@ -273,7 +273,8 @@ def gerar_excel(con, cesta_id):
             for sub_it in ex.get("itens", []):
                 r += 1
                 vals = [sub_it["base"], sub_it["codigo"], sub_it["descricao"], sub_it["unidade"],
-                        sub_it["coeficiente"], sub_it["preco"], f"=ROUND(E{r}*F{r},2)"]
+                        sub_it["coeficiente"], sub_it["preco"],
+                        f"=E{r}*F{r}" if ex.get("arredonda") == "total" else f"=ROUND(E{r}*F{r},2)"]
                 for col, v in enumerate(vals, 1):
                     c = wp.cell(r, col, v)
                     c.border = borda
@@ -282,7 +283,7 @@ def gerar_excel(con, cesta_id):
                 wp.cell(r, 6).number_format = wp.cell(r, 7).number_format = moeda
             r += 1
             wp.cell(r, 6, "Custo unit.").font = Font(bold=True)
-            c = wp.cell(r, 7, f"=SUM(G{r0}:G{r - 1})")
+            c = wp.cell(r, 7, f"=ROUND(SUM(G{r0}:G{r - 1}),2)")
             c.font, c.number_format, c.border = Font(bold=True), moeda, borda
             r += 1
             if ex.get("refs"):

@@ -393,6 +393,18 @@ def propria_item_remover(item_id: int, con=Depends(get_con)):
     return JSONResponse({"ok": True})
 
 
+@router.post("/propria/copiar/{composicao_id}")
+def propria_copiar(composicao_id: int, con=Depends(get_con)):
+    """Composição própria editável a partir de uma composição oficial (SINAPI/SETOP)."""
+    with con:
+        novo, erro = proprias.copiar_oficial(con, composicao_id)
+    if erro:
+        from html import escape
+        return HTMLResponse(f'<p style="font-family:sans-serif;max-width:640px;margin:3rem auto">{escape(erro)}.<br><br>'
+                            f'<a href="javascript:history.back()">← Voltar</a></p>', status_code=400)
+    return RedirectResponse(f"{PREFIXO}/propria/{novo}", status_code=303)
+
+
 @router.post("/propria/{comp_id}/duplicar")
 def propria_duplicar(comp_id: int, con=Depends(get_con)):
     if not proprias.obter(con, comp_id):

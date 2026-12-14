@@ -65,14 +65,14 @@ def resumo(con, comp_id):
     for it in con.execute("SELECT * FROM comp_propria_item WHERE comp_id=? ORDER BY ordem, id", (comp_id,)):
         _, row = orcamento.localizar(con, it["base"], it["codigo"])
         preco = row["preco_ref"] if row else None
-        total = round(it["coeficiente"] * preco + 1e-9, 2) if preco is not None else None
+        total = it["coeficiente"] * preco if preco is not None else None  # sem arredondar: só o custo final é arredondado
         if total is None:
             faltando += 1
         else:
             custo += total
             refs.add(fmt_ref(row))
         itens.append(dict(it, preco=preco, total=total, referencia=fmt_ref(row) if row else None))
-    return dict(comp=dict(comp), itens=itens, custo=round(custo, 2), faltando=faltando, refs=sorted(refs))
+    return dict(comp=dict(comp), itens=itens, custo=round(custo + 1e-9, 2), faltando=faltando, refs=sorted(refs))
 
 
 def listar(con):
@@ -167,10 +167,68 @@ def para_orcamento(con, codigo):
     if not c:
         return None
     r = resumo(con, c["id"])
-    extra = dict(propria=True, custo=r["custo"], refs=r["refs"], itens=[
+    extra = dict(propria=True, custo=r["custo"], refs=r["refs"], arredonda="total", itens=[
         dict(base=i["base"], codigo=i["codigo"], descricao=i["descricao"], unidade=i["unidade"],
              coeficiente=i["coeficiente"], preco=i["preco"], total=i["total"]) for i in r["itens"]])
     return dict(base=BASE, codigo=c["codigo"], descricao=c["descricao"], unidade=c["unidade"],
                 preco_ref=r["custo"] if r["itens"] and not r["faltando"] else None,
                 referencia="Própria · " + ("; ".join(r["refs"]) or "sem itens"),
                 extra=json.dumps(extra, ensure_ascii=False), faltando=r["faltando"], n_itens=len(r["itens"]))
+
+
+_POR_HORA = {"equipamento", "maodeobra"}  # grupos SETOP com valores por hora (÷ produção da equipe)
+
+
+def _grupo(s):
+    return "".join(c for c in unicodedata.normalize("NFKD", s or "") if c.isalnum()).lower()
+
+
+def _br(v, casas=2):
+    return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def copiar_oficial(con, composicao_id):
+    """Cria uma composição própria editável com os itens e coeficientes de uma composição SINAPI/SETOP.
+
+    SETOP: coeficientes de equipamento e mão de obra viram "por unidade" (÷ produção da equipe), com a hora
+    improdutiva do equipamento e o FIC/FIT embutidos no coeficiente, para o custo bater com o oficial.
+    Retorna (id, None) ou (None, erro)."""
+    c = con.execute("""SELECT c.*, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado
+                       FROM composicao c JOIN referencia r ON r.id=c.ref_id WHERE c.id=?""", (composicao_id,)).fetchone()
+    if not c:
+        return None, "Composição não encontrada"
+    ex = json.loads(c["extra"]) if c["extra"] else {}
+    itens = con.execute("SELECT * FROM comp_item WHERE composicao_id=? ORDER BY ordem", (composicao_id,)).fetchall()
+    por_hora = c["base"] == "SETOP" and any(_grupo(i["grupo"]) in _POR_HORA for i in itens)
+    if por_hora and not c["producao"]:
+        if ex.get("producao_formula"):
+            return None, (f"{c['codigo']}: a produção da equipe é variável ({ex['producao_formula']}); "
+                          "crie a composição própria manualmente com os coeficientes desejados")
+        por_hora = False  # sem produção informada: os coeficientes já são por unidade
+    notas = [f"Baseada em {c['base']} {c['codigo']} ({fmt_ref(c)})"
+             + (f", custo oficial R$ {_br(c['custo'])}" if c["custo"] is not None else "") + "."]
+    fator_hora = 1.0
+    if por_hora:
+        fic = (ex.get("fic") or 0) + (ex.get("fit") or 0)
+        fator_hora = (1 + fic) / c["producao"]
+        notas.append(f"Equipamento e mão de obra: coeficiente por hora ÷ produção da equipe ({_br(c['producao'], 4)} "
+                     f"{c['unidade']}/h)" + (f", com FIC/FIT de {_br(fic * 100, 3)}%" if fic else "")
+                     + "; hora improdutiva do equipamento embutida no coeficiente.")
+        if not c["custo_horario"]:
+            notas.append("Na SETOP o custo horário desta composição é zero: equipamento e mão de obra entram com coeficiente 0.")
+    codigo = proximo_codigo(con)
+    cur = con.execute("INSERT INTO comp_propria (codigo, descricao, unidade, obs) VALUES (?,?,?,?)",
+                      (codigo, c["descricao"], c["unidade"], " ".join(notas)))
+    novo = cur.lastrowid
+    for k, i in enumerate(itens, 1):
+        coef = i["coeficiente"] or 0.0
+        if por_hora and _grupo(i["grupo"]) in _POR_HORA:
+            ie = json.loads(i["extra"]) if i["extra"] else {}
+            if ie.get("ut_prod") is not None and i["preco_unit"]:
+                coef *= ie["ut_prod"] + (ie.get("ut_improd") or 0) * (ie.get("vl_hr_improd") or 0) / i["preco_unit"]
+            coef = coef * fator_hora if c["custo_horario"] else 0.0
+        con.execute("""INSERT INTO comp_propria_item (comp_id, ordem, base, tipo, codigo, descricao, unidade, coeficiente)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (novo, k, c["base"], "C" if i["tipo_item"] == "COMPOSICAO" else "I", i["codigo"], i["descricao"],
+                     i["unidade"], round(coef, 8)))
+    return novo, None

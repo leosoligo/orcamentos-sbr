@@ -36,7 +36,7 @@
     </tbody>
   </table>
   <dl class="cesta-totais"><div><dt>Custo unitário ({{ comp.unidade }})</dt><dd data-soma class="destaque">—</dd></div></dl>
-  <p class="nota">Total de cada linha = coeficiente × preço, arredondado a 2 casas. {% if refs %}Referências: {{ refs|join('; ') }}.{% endif %}</p>
+  <p class="nota">Total de cada linha = coeficiente × preço; só o custo unitário é arredondado a 2 casas (como na SETOP). {% if refs %}Referências: {{ refs|join('; ') }}.{% endif %}</p>
   {% else %}
   <p class="vazio">Sem itens. Busque abaixo um insumo ou composição (ex.: <i>encanador</i>) e clique em <b>+</b>.</p>
   {% endif %}
