@@ -314,7 +314,7 @@ Sem mudança no banco. Arquivos: `base.html`, `_ativo.html` (vira o painel), `or
 2. Ao incluir pela busca do orçamento, **quantidade 1 com o cursor no campo** (recomendado) ou perguntar a quantidade antes?
 
 
-## 14. Fase 10 — SINAPI 11/2026 e data-base por orçamento (proposta, aguardando aprovação)
+## 14. Fase 10 — SINAPI 11/2026 e data-base por orçamento (implementada)
 
 ### 14.1 O que mudou no modelo das planilhas
 | | 01/2024 | 11/2026 |
@@ -351,6 +351,22 @@ licitação 01/2024. Ex.: 88489 de 11,82 para 14,62; 94990 de 779,14 para 938,46
 5. SETOP continua só em 01/2024; o orçamento avisa quando misturar meses diferentes.
 6. Backup do banco, teste em cópia, só depois o banco real. Orçamentos e composições próprias conferidos antes e depois.
 
-### 14.5 Perguntas
-1. **UF:** MG (recomendado, igual à base atual) ou RR? Em RR, 2.154 insumos não têm preço local.
-2. **Padrão:** manter 01/2024 (recomendado) ou passar a 11/2026?
+### 14.5 Decisões do usuário
+1. Importador novo para o modelo nacional.
+2. Data-base por orçamento, alterável pelo usuário para comparar preços.
+3. Backup e teste em cópia antes do banco real.
+4. Importar todos os estados: o usuário escolhe também o estado de referência.
+5. Padrão: MG 01/2024.
+
+### 14.6 Como ficou
+- **`importers/sinapi_nacional.py`**: lê e confere tudo antes de gravar; 27 estados, com e sem desoneração (as abas "sem encargos"
+  não entram). Reimportar substitui o mês inteiro.
+- **Banco**: cada estado × regime é uma `referencia` com seus insumos e composições (preços). Itens, índice de busca e famílias são
+  iguais em todas e ficam uma vez só, na referência apontada por `catalogo_id`. `config` guarda a referência padrão;
+  `cesta.ref_sinapi`/`ref_setop` guardam a data-base por chave (`SINAPI:MG:2024-01:0`), que sobrevive à reimportação.
+- **`app/refs.py`**: escolha da referência (padrão, orçamento, consulta) e itens precificados. `orcamento.localizar` exige o contexto
+  e nunca procura em outro mês ou estado.
+- **Orçamento**: "Comparar ou mudar" mostra a diferença sem gravar; depois é possível criar cópia com os novos preços, atualizar o
+  próprio orçamento ou usar a referência só nos próximos itens. Preço informado à mão, código ausente e item sem preço são mantidos.
+- **Insumo sem preço no estado**: dentro de composição usa o de São Paulo, sinalizado (regra do SINAPI); lançado sozinho, fica sem preço.
+- **MCP**: `referencia` e `cesta_id` nas consultas; `comparar_referencia` e `mudar_referencia` novas.
