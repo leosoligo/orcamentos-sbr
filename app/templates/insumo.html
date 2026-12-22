@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}{{ i.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
@@ -9,12 +10,19 @@
     <span class="tag tag-tipo">Insumo</span>
     <span class="cod grande">{{ i.codigo }}</span>
     <span class="ref-info">{{ ref|ref }}</span>
+    {% if ref.base == "SINAPI" %}
+    <form class="ref-linha" action="{{ B }}/trocar/{{ i.codigo }}" method="get" data-auto>
+      <input type="hidden" name="de" value="{{ ref.id }}"><span>Ver em</span> {{ sel.seletor(ref) }}
+    </form>
+    {% endif %}
   </div>
+  {% if request.query_params.ausente %}<p class="aviso">Este código não existe na referência escolhida. Continua exibindo {{ ref|ref }}.</p>
+  {% elif request.query_params.outra %}<p class="aviso">Este código não existe na data-base em uso. Exibindo {{ ref|ref }}.</p>{% endif %}
   <h1>{{ i.descricao }}</h1>
   <p class="caminho">{{ i.classe or "" }}{% if i.origem %} · {{ i.origem|title }}{% endif %}</p>
   <div class="preco-linha">
     <div><span class="rotulo">Unidade</span><span class="valor">{{ i.unidade }}</span></div>
-    <div><span class="rotulo">Preço</span><span class="valor destaque">R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}</span></div>
+    <div><span class="rotulo">Preço</span><span class="valor destaque">{% if i.preco is not none %}R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}{% else %}<small>sem preço em {{ ref.uf }}</small>{% endif %}</span></div>
     <div class="acoes">
       <button type="button" class="btn" data-copy="{{ i.codigo }}&#9;{{ i.descricao }}&#9;{{ i.unidade }}&#9;{{ i.preco|num }}&#9;{{ ref.base }}">Copiar</button>
       <button type="button" class="btn" data-cesta="I:{{ i.id }}">+ Orçamento</button>

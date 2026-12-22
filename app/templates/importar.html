@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}Importar · Consulta Referências{% endblock %}
 {% block conteudo %}
 <h1>Importar referências</h1>
@@ -12,19 +13,28 @@
   {% endif %}
 </section>
 
+{% if erro %}<p class="aviso">{{ erro }}</p>{% endif %}
+{% if padrao %}
+<h2>Referência padrão</h2>
+<form class="ref-linha cartao" method="post" action="{{ B }}/referencia-padrao">
+  <span>SINAPI</span> {{ sel.seletor(padrao) }} <button class="btn">Salvar como padrão</button>
+  <small>Usada na pesquisa sem orçamento ativo e nos orçamentos novos. Os orçamentos existentes mantêm a data-base deles.</small>
+</form>
+{% endif %}
+
 <h2>Referências carregadas</h2>
 <table class="itens">
   <thead><tr><th>Referência</th><th>Localidade</th><th class="n">Composições</th><th class="n">Insumos</th><th>Importado em</th><th></th></tr></thead>
   <tbody>
   {% for r in refs %}
     <tr>
-      <td class="cod">{{ r|ref }}</td>
-      <td data-label="Localidade">{{ r.regiao }}</td>
+      <td class="cod">{% if r.nacional %}SINAPI {{ r.mes_ano[5:] }}/{{ r.mes_ano[:4] }}{% else %}{{ r|ref }}{% endif %}</td>
+      <td data-label="Localidade">{% if r.nacional %}{{ r.ufs|length }} estados, com e sem desoneração{% else %}{{ r.regiao }}{% endif %}</td>
       <td class="n" data-label="Composições">{{ r.n_comp }}</td>
       <td class="n" data-label="Insumos">{{ r.n_ins }}</td>
       <td data-label="Importado em">{{ r.importado_em }}</td>
-      <td><form method="post" action="{{ B }}/referencia/{{ r.id }}/excluir" onsubmit="return confirm('Excluir {{ r|ref }}?')">
-        <button class="btn-mini perigo" title="Excluir referência">✕</button></form></td>
+      <td><form method="post" action="{{ B }}/referencia/{{ r.id }}/excluir" onsubmit="return confirm('Excluir {{ 'o SINAPI ' ~ r.mes_ano[5:] ~ '/' ~ r.mes_ano[:4] ~ ' de todos os estados' if r.nacional else r|ref }}?')">
+        <button class="btn-mini perigo" {% if r.em_uso %}disabled title="Não pode ser excluída: {{ r.em_uso }}"{% else %}title="Excluir referência"{% endif %}>✕</button></form></td>
     </tr>
   {% else %}
     <tr><td colspan="6">Nenhuma referência importada.</td></tr>
@@ -34,7 +44,8 @@
 
 <h2>Pastas disponíveis em <code>Source/</code></h2>
 <p class="nota">Para um mês ou estado novo: baixe as planilhas e coloque numa subpasta de <code>Source/</code>.
-  <b>SINAPI:</b> arquivos <code>SINAPI_Preco_Ref_Insumos_*.xlsx</code>, <code>*Composicoes_Analitico*.xlsx</code> (e opcionalmente sintético e família).
+  <b>SINAPI nacional (modelo atual):</b> <code>SINAPI_Referência_AAAA_MM.xlsx</code> (e opcionalmente famílias e mão de obra); entra com todos os estados.
+  <b>SINAPI modelo antigo:</b> arquivos <code>SINAPI_Preco_Ref_Insumos_*.xlsx</code>, <code>*Composicoes_Analitico*.xlsx</code> (e opcionalmente sintético e família).
   <b>SETOP:</b> <code>*_XLS_SERVICOS.xlsx</code> e <code>*_XLS_COMPOSICAO.xlsx</code>.
   Reimportar a mesma referência substitui a anterior.</p>
 <ul class="lista">

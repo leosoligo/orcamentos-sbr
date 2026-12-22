@@ -3,7 +3,7 @@
   <p>Digite um código ou parte da descrição.</p>
   <p class="dica">As palavras podem vir em qualquer ordem e sem acento. Tecle <kbd>/</kbd> para focar a busca.</p>
   <ul class="refs-carregadas">
-    {% for r in referencias %}<li>{{ r|ref }}</li>{% endfor %}
+    {% for r in ctx.values() if r %}<li>{{ r|ref }}</li>{% endfor %}
   </ul>
 </div>
 {% for titulo, lista in [("★ Favoritos", favoritos), ("Vistos recentemente", recentes)] if lista %}
@@ -21,7 +21,10 @@
 {% elif not resultados and not proprias %}
 <div class="vazio"><p>Nada encontrado para <b>{{ q }}</b>.</p><p class="dica">Tente menos palavras ou remova filtros.</p></div>
 {% else %}
-<p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
+<p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}{% if ref_sinapi and base not in ("SETOP", "PROPRIA") %} · preços {{ ref_sinapi|ref }}{% if cesta_ref and chave_ref(ref_sinapi) == chave_ref(ref_padrao) and modo != "orcamento" %} (data-base de “{{ cesta_ref.nome }}”){% endif %}{% endif %}</p>
+{% if cesta_ref and base not in ("SETOP", "PROPRIA") and chave_ref(ref_sinapi) != chave_ref(ref_padrao) %}
+<p class="aviso">Você está consultando outra referência. O botão <b>+</b> inclui com o preço da data-base de “{{ cesta_ref.nome }}”{% if ref_padrao %} ({{ ref_padrao|ref }}){% endif %}.</p>
+{% endif %}
 <ul class="lista">
   {% for p in proprias %}
   <li class="res">
@@ -59,7 +62,7 @@
       <span class="res-desc">{{ r.desc_hl|safe }}</span>
       <span class="res-classe">{{ r.classe or "" }}{% if r.subclasse %} › {{ r.subclasse }}{% endif %}</span>
       <span class="res-un">{{ r.unidade }}</span>
-      <span class="res-preco">{% if r.preco is not none %}R$ {{ r.preco|num }}{% elif ex.custo_formula %}<small>{{ ex.custo_formula }}</small>{% endif %}</span>
+      <span class="res-preco">{% if r.preco is not none %}R$ {{ r.preco|num }}{% elif ex.custo_formula %}<small>{{ ex.custo_formula }}</small>{% else %}<small>sem preço</small>{% endif %}</span>
     </a>
     <button type="button" class="btn-icone" title="Copiar (código, descrição, unidade, preço)"
             data-copy="{{ r.codigo }}&#9;{{ r.descricao }}&#9;{{ r.unidade }}&#9;{{ r.preco|num if r.preco is not none else ex.custo_formula or '' }}&#9;{{ r.base }}">

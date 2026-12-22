@@ -52,10 +52,10 @@
   }
 
   // ---------- copiar (fallback para http sem contexto seguro, ex.: acesso via Tailscale)
-  const toast = (msg) => {
+  const toast = (msg, ms = 1600) => {
     const t = document.getElementById("toast");
     t.textContent = msg; t.classList.remove("acoes"); t.classList.add("on");
-    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1600);
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), ms);
   };
   window.toast = toast;
   const copiar = async (texto) => {
@@ -81,7 +81,11 @@
     const fd = new FormData();
     for (const [k, v] of Object.entries(dados || {})) fd.append(k, v);
     const r = await fetch(url, { method: "POST", body: fd });
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) {
+      const txt = await r.text();
+      let msg = ""; try { msg = JSON.parse(txt).detail; } catch { /* resposta sem JSON */ }
+      throw Object.assign(new Error(txt), { aviso: r.status === 422 && typeof msg === "string" ? msg : "" });
+    }
     return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
   };
   const lerNum = (s) => {
@@ -106,7 +110,7 @@
         b.setAttribute("aria-pressed", r.favorito);
         toast(r.favorito ? "Adicionado aos favoritos" : "Removido dos favoritos");
       }
-    } catch { toast("Erro — tente novamente"); }
+    } catch (err) { toast(err.aviso || "Erro — tente novamente", err.aviso ? 7000 : 1600); }
   });
 
   // ---------- página do orçamento (macroitens, numeração, busca embutida)
@@ -182,8 +186,8 @@
           const r = await post(`${B}/cesta/${cid}/incluir`, dados);
           document.getElementById("cesta-n").textContent = r.n;
           await atualizar(r.item_id);
-          toast(`Incluído em ${incluirEm.selectedOptions[0]?.textContent || "orçamento"}`);
-        } catch { toast("Erro ao incluir"); }
+          toast(r.sem_preco ? "Incluído sem preço (não há na data-base): informe o preço" : `Incluído em ${incluirEm.selectedOptions[0]?.textContent || "orçamento"}`, r.sem_preco ? 5000 : 1600);
+        } catch (err) { toast(err.aviso || "Erro ao incluir", err.aviso ? 7000 : 1600); }
         return;
       }
       const b = e.target.closest("[data-mover], [data-remover]");
@@ -226,7 +230,7 @@
       timer = setTimeout(async () => {
         ctrl?.abort(); ctrl = new AbortController();
         if (!q.value.trim()) { res.innerHTML = ""; return; }
-        const p = new URLSearchParams({ q: q.value.trim(), modo: "orcamento" });
+        const p = new URLSearchParams({ q: q.value.trim(), modo: "orcamento", cesta: cid });
         try { res.innerHTML = await (await fetch(B + "/buscar?" + p, { signal: ctrl.signal })).text(); } catch { /* cancelada */ }
       }, 250);
     });
@@ -280,7 +284,7 @@
   const enviar = async (url, dados = {}) => {
     const r = await fetch(url, { method: "POST", body: new URLSearchParams(dados) });
     const corpo = await r.json().catch(() => ({}));
-    if (!r.ok && r.status !== 409) throw new Error(corpo.detail || r.status);
+    if (!r.ok && r.status !== 409) throw Object.assign(new Error(corpo.detail || r.status), { aviso: r.status === 422 && typeof corpo.detail === "string" ? corpo.detail : "" });
     return Object.assign(corpo, { _status: r.status });
   };
   let dados = { ativo_id: btn.dataset.id ? +btn.dataset.id : null, lista: [] }, pendente = null;
@@ -325,7 +329,10 @@
   const usar = async (r) => {
     mostrar(r);
     const p = pendente; fechar();
-    if (p) await adicionar(p.tipo, p.item_id, r.id); else toast(`Agora adicionando em “${r.nome}”`);
+    if (p) {
+      try { await adicionar(p.tipo, p.item_id, r.id); } catch (err) { toast(err.aviso || "Erro ao adicionar", 7000); }
+    } else if (document.getElementById("busca")) location.reload();  // os preços da pesquisa seguem a data-base do orçamento
+    else toast(`Agora adicionando em “${r.nome}”`);
   };
   lista.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-escolher]");
@@ -343,7 +350,7 @@
   // adicionar (botão + da pesquisa) com confirmação, Desfazer e Ver orçamento
   const avisar = (r) => {
     const t = document.getElementById("toast");
-    t.innerHTML = `<span>Adicionado a “${esc(r.nome)}”</span><button type="button" data-desfazer="${r.item_id}">Desfazer</button><a href="${B}/orcamento?id=${r.id}">Ver orçamento</a>`;
+    t.innerHTML = `<span>Adicionado a “${esc(r.nome)}”<small>${esc(r.referencia || "")}${r.sem_preco ? " · sem preço, informe no orçamento" : ""}</small></span><button type="button" data-desfazer="${r.item_id}">Desfazer</button><a href="${B}/orcamento?id=${r.id}">Ver orçamento</a>`;
     t.classList.add("on", "acoes");
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on", "acoes"), 5000);
   };
@@ -416,7 +423,7 @@
       const [base, codigo] = add.dataset.propriaAdd.split(":");
       const coef = prompt(`Coeficiente de ${base} ${codigo} (por ${box.querySelector('[name=unidade]').value}):`, "1");
       if (coef === null) return;
-      try { await post(`${B}/propria/${box.dataset.id}/item`, { base, codigo, coeficiente: coef }); location.reload(); }
+      try { await post(`${B}/propria/${box.dataset.id}/item`, { base, codigo, coeficiente: coef, ref: box.dataset.ref || "" }); location.reload(); }
       catch (err) { toast("Erro: " + err.message); }
     }
   });
@@ -427,9 +434,29 @@
     clearTimeout(timer);
     timer = setTimeout(async () => {
       ctrl?.abort(); ctrl = new AbortController();
-      const p = new URLSearchParams({ q: q.value.trim(), modo: "propria" });
+      const p = new URLSearchParams({ q: q.value.trim(), modo: "propria", ref: box.dataset.ref || "" });
       if (!q.value.trim()) { res.innerHTML = ""; return; }
       try { res.innerHTML = await (await fetch(B + "/buscar?" + p, { signal: ctrl.signal })).text(); } catch {}
     }, 250);
   });
+})();
+
+// ---------- seletor de referência SINAPI (mês/regime + estado), ver _ref.html
+(() => {
+  // na captura: o campo oculto já está certo quando o formulário reage à mudança
+  document.addEventListener("change", (e) => {
+    const s = e.target.closest?.("[data-ref-sel]");
+    if (!s) return;
+    const mes = s.querySelector("[data-mes]"), uf = s.querySelector("[data-uf]"), campo = s.querySelector("[data-ref]");
+    if (e.target === mes) {
+      const ufs = mes.selectedOptions[0].dataset.ufs.split(","), antes = s.dataset.escolhido || uf.value;
+      s.dataset.escolhido = antes;  // lembra o estado ao passar por um mês que só tem outro
+      uf.innerHTML = ufs.map((u) => `<option>${u}</option>`).join("");
+      uf.value = ufs.includes(antes) ? antes : ufs.includes("MG") ? "MG" : ufs[0];
+    } else s.dataset.escolhido = uf.value;
+    const [m, des] = mes.value.split(":"), chave = `SINAPI:${uf.value}:${m}:${des}`;
+    campo.value = chave === s.dataset.padrao ? "" : chave;
+    const f = s.closest("form[data-auto]");
+    if (f) f.submit();
+  }, true);
 })();

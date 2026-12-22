@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}{{ cesta.nome }} · Orçamento{% endblock %}
 {% block conteudo %}
 <div class="cesta-topo">
@@ -26,6 +27,14 @@
     </label>
   </div>
 
+  <form class="ref-linha data-base" action="{{ B }}/orcamento/comparar" method="get">
+    <input type="hidden" name="id" value="{{ cesta.id }}">
+    <span><b>Data-base</b> SINAPI</span> {{ sel.seletor(ctx.SINAPI) }}
+    <button class="btn" title="Mostra a diferença de preços antes de mudar qualquer coisa">Comparar ou mudar</button>
+    {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}</small>{% endif %}
+    {% if not ctx.SINAPI %}<small class="alerta">A data-base deste orçamento não está importada: escolha outra.</small>{% endif %}
+  </form>
+
   <div id="cesta-tabela">
   {% if itens %}
   <table class="itens cesta-itens">
@@ -50,8 +59,8 @@
       <tr data-item="{{ it.id }}"{% if it.titulo_id %} data-grupo="{{ it.titulo_id }}"{% endif %}>
         <td class="ordem">{{ it.num }}</td>
         <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span>
-          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}">{{ it.codigo }}</a></td>
-        <td class="desc">{{ it.descricao }}<small class="det">{{ it.referencia }}</small></td>
+          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?cesta={{ cesta.id }}">{{ it.codigo }}</a></td>
+        <td class="desc">{{ it.descricao }}<small class="det{% if it.base == 'SINAPI' and ctx.SINAPI and it.referencia != ctx.SINAPI|ref %} alerta" title="Preço de referência diferente da data-base do orçamento{% endif %}">{{ it.referencia }}</small></td>
         <td class="un" data-label="Un">{{ it.unidade }}</td>
         <td class="n" data-label="Quant."><input class="num" name="quantidade" inputmode="decimal" value="{{ it.quantidade|coef }}" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
         <td class="n" data-label="Preço unit."><input class="num" name="preco" inputmode="decimal" value="{{ it.preco|num if it.preco is not none else '' }}" placeholder="informar" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>

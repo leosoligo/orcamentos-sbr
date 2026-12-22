@@ -45,21 +45,12 @@ def marcar(texto: str, tk: list[str]) -> str:
     return "".join(out)
 
 
-def referencias_ativas(con):
-    """Mais recente de cada base/UF/região/desoneração."""
-    return con.execute(
-        """SELECT * FROM referencia r WHERE mes_ano = (
-               SELECT max(mes_ano) FROM referencia x
-               WHERE x.base=r.base AND x.uf=r.uf AND x.regiao=r.regiao AND x.desonerado=r.desonerado)
-           ORDER BY base"""
-    ).fetchall()
-
-
-SQL_BASE = f"""
+# o índice guarda cada item uma vez por importação (catálogo); o preço vem da referência escolhida
+SQL_BASE = """
     FROM busca b
-    JOIN referencia r ON r.id = b.ref_id
-    LEFT JOIN composicao c ON b.tipo = 'C' AND c.id = b.item_id
-    LEFT JOIN insumo i     ON b.tipo = 'I' AND i.id = b.item_id
+    JOIN referencia r ON r.catalogo_id = b.ref_id
+    LEFT JOIN composicao c ON b.tipo = 'C' AND c.ref_id = r.id AND c.codigo = b.codigo
+    LEFT JOIN insumo i     ON b.tipo = 'I' AND i.ref_id = r.id AND i.codigo = b.codigo
 """
 
 
@@ -71,7 +62,7 @@ def buscar(con, q: str, ref_ids: list[int], tipo: str = "", unidade: str = "", c
     if not match or not ref_ids:
         return 0, []
 
-    where = [f"b.ref_id IN ({','.join('?' * len(ref_ids))})"]
+    where = [f"r.id IN ({','.join('?' * len(ref_ids))})"]
     params: list = list(ref_ids)
     if tipo in ("C", "I"):
         where.append("b.tipo = ?")
@@ -91,7 +82,7 @@ def buscar(con, q: str, ref_ids: list[int], tipo: str = "", unidade: str = "", c
     cond = f"busca MATCH ? AND {' AND '.join(where)}"
     total = con.execute(f"SELECT count(*) {SQL_BASE} WHERE {cond}", [match, *params]).fetchone()[0]
     candidatos = con.execute(
-        f"""SELECT b.tipo, b.item_id, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado,
+        f"""SELECT b.tipo, coalesce(c.id, i.id) AS item_id, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado,
                    coalesce(c.codigo, i.codigo) AS codigo,
                    coalesce(c.descricao, i.descricao) AS descricao,
                    coalesce(c.unidade, i.unidade) AS unidade,

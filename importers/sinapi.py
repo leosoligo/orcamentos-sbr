@@ -74,7 +74,9 @@ def importar(pasta, uf=None, mes_ano=None, desonerado=None, con=None, log=print)
                             txt(r.get("UNIDADE DE CALCULO")),
                             num(next((v for k, v in r.items() if k.startswith("COEFICIENTE")), None)),
                             txt(r.get("CATEGORIA")), txt(r.get("MACRO-CLASSE"))))
-            con.executemany("INSERT INTO familia_insumo VALUES (?,?,?,?,?,?,?,?)", fam)
+            con.executemany("""INSERT INTO familia_insumo
+                (ref_id, representativo, representado, descricao, unidade, coeficiente, categoria, macro_classe)
+                VALUES (?,?,?,?,?,?,?,?)""", fam)
             con.execute("""UPDATE insumo SET classe = (
                                SELECT macro_classe FROM familia_insumo f
                                WHERE f.ref_id = insumo.ref_id AND f.representado = insumo.codigo LIMIT 1)

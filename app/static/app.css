@@ -357,3 +357,27 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 .incluir-barra select { padding: 6px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; max-width: 320px; }
 #incluir-res { margin-top: 8px; }
 @media (max-width: 759px) { .cesta-itens tr.macro td[colspan] { display: block; } }
+
+/* ---------- referência de preços (mês/estado) e comparação */
+.ref-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: .88rem; color: var(--txt2); }
+.ref-sel { display: inline-flex; gap: 6px; }
+.ref-sel select { padding: 7px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; }
+.ref-linha.data-base { padding: 10px 12px; margin: 12px 0; background: var(--sup2); border-radius: 10px; }
+.ref-linha.data-base b { color: var(--txt); }
+.cabecalho .ref-linha { margin-left: auto; }
+.orc-ref { display: grid; gap: 4px; font-size: .85rem; color: var(--txt2); }
+.aviso { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: #fff4d6; color: #5a4300; font-size: .88rem; }
+.cmp-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 14px 0 6px; }
+.cmp-resumo > div { background: var(--sup2); border-radius: 10px; padding: 10px 12px; }
+.cmp-resumo dt { font-size: .82rem; color: var(--txt2); }
+.cmp-resumo dd { margin: 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cmp-resumo dd.destaque { color: var(--pri); }
+.cmp-acoes { margin-bottom: 14px; }
+.cmp-acoes form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.dif { font-variant-numeric: tabular-nums; }
+.dif.sobe { color: #b3401c; } .dif.desce { color: var(--sinapi); }
+:root[data-tema="escuro"] .dif.sobe { color: #f0906c; }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .dif.sobe { color: #f0906c; } }
+#toast small { display: block; color: inherit; opacity: .8; }
+.alerta { color: #c0392b; }
+.btn-mini:disabled { opacity: .35; cursor: not-allowed; }

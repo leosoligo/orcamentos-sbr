@@ -1,15 +1,17 @@
 """Rotas do usuário: cesta/orçamento (+ Excel), favoritos, cadernos técnicos e importação."""
 import io
 import threading
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
-from app import db, orcamento, proprias
-from app.web import PREFIXO, SOURCE_DIR, get_con, obter_cesta_ativa, templates
+from app import db, orcamento, proprias, refs
+from app.web import PREFIXO, SOURCE_DIR, fmt_ref, get_con, obter_cesta_ativa, templates
 from importers import cadernos as imp_cadernos
 from importers import setop as imp_setop
 from importers import sinapi as imp_sinapi
+from importers import sinapi_nacional as imp_nacional
 
 router = APIRouter()
 COOKIE_ANO = 60 * 60 * 24 * 365
@@ -23,6 +25,28 @@ def _item_cadastro(con, tipo, item_id):
     if not row:
         raise HTTPException(404, "Item não encontrado")
     return row
+
+
+def _linha_na_data_base(con, cesta, tipo, item_id):
+    """O item clicado, com o preço da data-base do orçamento (a tela pode estar mostrando outro mês/estado)."""
+    ctx = refs.contexto(con, cesta)
+    if tipo == "P":  # composição própria: preço e analítica congelados neste momento
+        c = proprias.obter(con, item_id)
+        if not c:
+            raise HTTPException(404, "Composição própria não encontrada")
+        return orcamento.localizar(con, proprias.BASE, c["codigo"], ctx)
+    cad = _item_cadastro(con, tipo, item_id)
+    t, it = orcamento.localizar(con, cad["base"], cad["codigo"], ctx, tipo)
+    if not it:
+        ref = ctx.get(cad["base"])
+        raise HTTPException(422, f"{cad['codigo']} não existe em {fmt_ref(ref) if ref else cad['base']}, a data-base de "
+                                 f"“{cesta['nome']}”. Mude a data-base do orçamento ou escolha outro código.")
+    return t, it
+
+
+def _incluido(con, cesta_id, item_id, it):
+    return dict(_resumo_ativo(con, cesta_id), item_id=item_id, sem_preco=it["preco_ref"] is None,
+                referencia=it["referencia"] if it["base"] == proprias.BASE else fmt_ref(it))
 
 
 def _com_cookie(resp, cesta_id):
@@ -39,16 +63,10 @@ def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form
     cesta = obter_cesta_ativa(con, request, palpite=False)
     if not cesta:  # nenhum orçamento escolhido neste dispositivo: o navegador abre o seletor
         return JSONResponse({"escolher": True}, status_code=409)
-    if tipo == "P":  # composição própria: preço e analítica congelados neste momento
-        c = proprias.obter(con, item_id)
-        if not c:
-            raise HTTPException(404, "Composição própria não encontrada")
-        tipo, it = orcamento.localizar(con, proprias.BASE, c["codigo"])
-    else:
-        it = _item_cadastro(con, tipo, item_id)
+    tipo, it = _linha_na_data_base(con, cesta, tipo, item_id)
     with con:
         novo = orcamento.adicionar(con, cesta["id"], tipo, it)
-    return _com_cookie(JSONResponse(dict(_resumo_ativo(con, cesta["id"]), item_id=novo)), cesta["id"])
+    return _com_cookie(JSONResponse(_incluido(con, cesta["id"], novo, it)), cesta["id"])
 
 
 def _resumo_ativo(con, cesta_id):
@@ -70,7 +88,8 @@ def cesta_resumo(request: Request, con=Depends(get_con)):
 def lista_orcamentos(request: Request, con=Depends(get_con)):
     ativa = obter_cesta_ativa(con, request, criar=False, palpite=False)
     return templates.TemplateResponse(request, "orcamentos.html", dict(
-        orcamentos=orcamento.listar(con), ativa_id=ativa["id"] if ativa else None))
+        orcamentos=[dict(o, data_base=refs.por_chave(con, o["ref_sinapi"])) for o in orcamento.listar(con)],
+        ref_padrao=refs.padrao(con, "SINAPI"), ativa_id=ativa["id"] if ativa else None))
 
 
 @router.get("/cesta")
@@ -87,21 +106,52 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
     itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta["id"],)).fetchall()
     linhas, sem, com = orcamento.estruturar(cesta["bdi"], itens)
     titulos = [l for l in linhas if l.get("nivel") == "titulo"]
-    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=linhas, titulos=titulos,
+    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
                                                                   status_lista=orcamento.STATUS))
     return _com_cookie(resp, cesta["id"])
 
 
+@router.get("/orcamento/comparar", response_class=HTMLResponse)
+def orcamento_comparar(request: Request, id: int, ref: str = "", con=Depends(get_con)):
+    """Preços do orçamento hoje x em outro mês/estado do SINAPI (só leitura)."""
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone()
+    if not cesta:
+        raise HTTPException(404)
+    atual = refs.contexto(con, cesta)["SINAPI"]
+    ctx = refs.contexto(con, cesta, ref or (refs.chave(atual) if atual else refs.chave(refs.padrao(con, "SINAPI"))))
+    return templates.TemplateResponse(request, "comparar.html", dict(
+        cesta=cesta, atual=atual, nova=ctx["SINAPI"], c=orcamento.comparar(con, cesta, ctx), motivos=orcamento.MOTIVOS))
+
+
+@router.post("/cesta/{cesta_id}/referencia")
+def cesta_referencia(cesta_id: int, ref: str = Form(...), modo: str = Form(...), con=Depends(get_con)):
+    """modo: copia (orçamento novo com os preços da referência) | atualizar (troca neste) | proximos (só itens novos)."""
+    if modo not in ("copia", "atualizar", "proximos"):
+        raise HTTPException(400)
+    destino = cesta_id
+    try:
+        with con:
+            if modo == "copia":
+                c = con.execute("SELECT nome FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+                r = refs.por_chave(con, ref)
+                if not c or not r:
+                    raise KeyError(cesta_id)
+                destino = orcamento.duplicar(con, cesta_id, f"{c['nome']} ({fmt_ref(r)})")
+            orcamento.mudar_referencia(con, destino, ref, atualizar=modo != "proximos")
+    except KeyError:
+        raise HTTPException(404, "Orçamento ou referência não encontrados")
+    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={destino}", status_code=303), destino)
+
+
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), como_json: str = Form("", alias="json"),
+def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), ref: str = Form(""), como_json: str = Form("", alias="json"),
                con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
-        cur = con.execute("INSERT INTO cesta (nome, os, bdi) VALUES (?,?,?)",
-                          (nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0))
+        novo = orcamento.criar(con, nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0, ref)
     if como_json:  # criado pelo seletor do topo: fica ativo sem sair da página
-        return _com_cookie(JSONResponse(_resumo_ativo(con, cur.lastrowid)), cur.lastrowid)
-    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={cur.lastrowid}", status_code=303), cur.lastrowid)
+        return _com_cookie(JSONResponse(_resumo_ativo(con, novo)), novo)
+    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303), novo)
 
 
 @router.post("/cesta/{cesta_id}/duplicar")
@@ -154,18 +204,13 @@ def cesta_excluir(cesta_id: int, con=Depends(get_con)):
 def cesta_incluir(cesta_id: int, tipo: str = Form(...), item_id: int = Form(...), titulo_id: int | None = Form(None),
                   con=Depends(get_con)):
     """Inclui pela busca da própria página do orçamento (neste orçamento, no macroitem escolhido)."""
-    if not con.execute("SELECT 1 FROM cesta WHERE id=?", (cesta_id,)).fetchone():
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+    if not cesta:
         raise HTTPException(404)
-    if tipo == "P":
-        c = proprias.obter(con, item_id)
-        if not c:
-            raise HTTPException(404, "Composição própria não encontrada")
-        tipo, it = orcamento.localizar(con, proprias.BASE, c["codigo"])
-    else:
-        it = _item_cadastro(con, tipo, item_id)
+    tipo, it = _linha_na_data_base(con, cesta, tipo, item_id)
     with con:
         novo = orcamento.adicionar(con, cesta_id, tipo, it, titulo_id=titulo_id)
-    return JSONResponse(dict(_resumo_ativo(con, cesta_id), item_id=novo))
+    return JSONResponse(_incluido(con, cesta_id, novo, it))
 
 
 @router.post("/cesta/{cesta_id}/titulo")
@@ -265,7 +310,12 @@ def _pastas_importaveis():
     for p in sorted(SOURCE_DIR.iterdir()) if SOURCE_DIR.is_dir() else []:
         if not p.is_dir():
             continue
-        if any(p.glob("*Composicoes_Analitico*.xlsx")):
+        nacional = imp_nacional.arquivo_referencia(p)
+        if nacional:
+            mes = imp_nacional.deduzir_mes(nacional)
+            pastas.append(dict(nome=p.name, base="SINAPI", nacional=True,
+                               info=f"{mes[5:]}/{mes[:4]} · 27 estados, com e sem desoneração"))
+        elif any(p.glob("*Composicoes_Analitico*.xlsx")):
             uf, mes, des = imp_sinapi.deduzir_metadados(next(p.glob("*Composicoes_Analitico*.xlsx")))
             pastas.append(dict(nome=p.name, base="SINAPI", info=f"{uf or '?'} {mes or '?'} {'Des.' if des else 'Não des.'}"))
         elif any(p.glob("*_XLS_SERVICOS.xlsx")):
@@ -291,13 +341,10 @@ def _rodar(tarefa, *args):
 
 @router.get("/importar", response_class=HTMLResponse)
 def importar_pagina(request: Request, con=Depends(get_con)):
-    refs = con.execute(
-        """SELECT r.*, (SELECT count(*) FROM composicao c WHERE c.ref_id=r.id) n_comp,
-                  (SELECT count(*) FROM insumo i WHERE i.ref_id=r.id) n_ins
-           FROM referencia r ORDER BY base, mes_ano DESC""").fetchall()
+    lista = [dict(r, em_uso=refs.em_uso(con, r["id"])) for r in refs.agrupadas(con)]
     n_cad = con.execute("SELECT count(DISTINCT codigo) FROM caderno_ref").fetchone()[0]
     return templates.TemplateResponse(request, "importar.html", dict(
-        refs=refs, pastas=_pastas_importaveis(), n_cad=n_cad, status=_status))
+        refs=lista, padrao=refs.padrao(con, "SINAPI"), erro=request.query_params.get("erro"), pastas=_pastas_importaveis(), n_cad=n_cad, status=_status))
 
 
 @router.post("/importar")
@@ -308,7 +355,9 @@ def importar(pasta: str = Form(...), uf: str = Form("")):
     if not alvo:
         raise HTTPException(400, "Pasta não reconhecida")
     caminho = SOURCE_DIR / alvo["nome"]
-    if alvo["base"] == "SINAPI":
+    if alvo.get("nacional"):
+        threading.Thread(target=_rodar, args=(imp_nacional.importar, caminho), daemon=True).start()
+    elif alvo["base"] == "SINAPI":
         threading.Thread(target=_rodar, args=(imp_sinapi.importar, caminho, uf.strip().upper() or None), daemon=True).start()
     else:
         threading.Thread(target=_rodar, args=(imp_setop.importar, caminho, uf.strip().upper() or "MG"), daemon=True).start()
@@ -330,16 +379,32 @@ def importar_status():
 
 @router.post("/referencia/{ref_id}/excluir")
 def referencia_excluir(ref_id: int, con=Depends(get_con)):
+    """Exclui uma importação (no SINAPI nacional, o mês com todos os estados), se nada depende dela."""
+    r = con.execute("SELECT catalogo_id FROM referencia WHERE id=?", (ref_id,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    motivo = refs.em_uso(con, r["catalogo_id"])
+    if motivo:
+        return RedirectResponse(PREFIXO + "/importar?" + urlencode({"erro": f"Não foi excluída: {motivo}."}), status_code=303)
     with con:
-        con.execute("DELETE FROM busca WHERE ref_id=?", (ref_id,))
-        con.execute("DELETE FROM referencia WHERE id=?", (ref_id,))
+        refs.excluir(con, r["catalogo_id"])
+    return RedirectResponse(PREFIXO + "/importar", status_code=303)
+
+
+@router.post("/referencia-padrao")
+def referencia_padrao(ref: str = Form(...), con=Depends(get_con)):
+    r = refs.por_chave(con, ref)
+    if not r:
+        raise HTTPException(404, "Referência não encontrada")
+    with con:
+        refs.definir_padrao(con, r)
     return RedirectResponse(PREFIXO + "/importar", status_code=303)
 
 
 # ================================================================ composições próprias
 @router.get("/proprias", response_class=HTMLResponse)
 def proprias_lista(request: Request, con=Depends(get_con)):
-    return templates.TemplateResponse(request, "proprias.html", dict(lista=proprias.listar(con)))
+    return templates.TemplateResponse(request, "proprias.html", dict(lista=proprias.listar(con), ref_padrao=refs.padrao(con, "SINAPI")))
 
 
 @router.post("/propria/nova")
@@ -350,11 +415,12 @@ def propria_nova(descricao: str = Form(...), unidade: str = Form("UN"), con=Depe
 
 
 @router.get("/propria/{comp_id}", response_class=HTMLResponse)
-def propria_pagina(request: Request, comp_id: int, con=Depends(get_con)):
-    r = proprias.resumo(con, comp_id)
+def propria_pagina(request: Request, comp_id: int, ref: str = "", con=Depends(get_con)):
+    ctx = refs.contexto(con, sinapi=ref)
+    r = proprias.resumo(con, comp_id, ctx)
     if not r:
         raise HTTPException(404, "Composição própria não encontrada")
-    return templates.TemplateResponse(request, "propria.html", r)
+    return templates.TemplateResponse(request, "propria.html", dict(r, ref_sinapi=ctx["SINAPI"], ref_padrao=refs.padrao(con, "SINAPI")))
 
 
 @router.post("/propria/{comp_id}/editar")
@@ -367,9 +433,10 @@ def propria_editar(comp_id: int, descricao: str = Form(None), unidade: str = For
 
 @router.post("/propria/{comp_id}/item")
 def propria_item_novo(comp_id: int, base: str = Form(...), codigo: str = Form(...), coeficiente: str = Form("1"),
-                      con=Depends(get_con)):
+                      ref: str = Form(""), con=Depends(get_con)):
     with con:
-        item_id, erro = proprias.adicionar_item(con, comp_id, base, codigo, _num_form(coeficiente) or 1)
+        item_id, erro = proprias.adicionar_item(con, comp_id, base, codigo, _num_form(coeficiente) or 1,
+                                                refs.contexto(con, sinapi=ref))
     if erro:
         raise HTTPException(400, erro)
     return JSONResponse({"ok": True, "id": item_id})
@@ -402,7 +469,9 @@ def propria_copiar(composicao_id: int, con=Depends(get_con)):
         from html import escape
         return HTMLResponse(f'<p style="font-family:sans-serif;max-width:640px;margin:3rem auto">{escape(erro)}.<br><br>'
                             f'<a href="javascript:history.back()">← Voltar</a></p>', status_code=400)
-    return RedirectResponse(f"{PREFIXO}/propria/{novo}", status_code=303)
+    r = con.execute("SELECT r.* FROM composicao c JOIN referencia r ON r.id=c.ref_id WHERE c.id=?", (composicao_id,)).fetchone()
+    sufixo = "?" + urlencode({"ref": refs.chave(r)}) if r["base"] == "SINAPI" and refs.chave(r) != refs.chave(refs.padrao(con, "SINAPI")) else ""
+    return RedirectResponse(f"{PREFIXO}/propria/{novo}{sufixo}", status_code=303)  # mostra o custo na mesma referência copiada
 
 
 @router.post("/propria/{comp_id}/duplicar")

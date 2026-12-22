@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -16,7 +17,7 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from app import db, orcamento, proprias, search  # noqa: E402
+from app import db, orcamento, proprias, refs, search  # noqa: E402
 from app.main import _cadernos  # noqa: E402
 from app.web import fmt_ref  # noqa: E402
 
@@ -44,6 +45,11 @@ Regras:
   extraídos de composições oficiais (detalhar_composicao); nunca invente coeficiente. Para uma composição
   semelhante a uma oficial, use copiar_composicao_oficial e ajuste com editar_composicao_propria. Elas entram no orçamento
   com adicionar_itens (base "PROPRIA"); o preço e a analítica ficam congelados no orçamento ao adicionar.
+- Mês e estado dos preços: cada cesta tem uma data-base SINAPI (estado, mês, desoneração) e adicionar_itens usa sempre
+  os preços dela. Ao montar um orçamento, busque com cesta_id para ver os mesmos preços. Sem cesta nem referencia, vale a
+  referência padrão (veja listar_referencias). Não troque de mês ou estado por conta própria: se um código não existe na
+  data-base, avise o usuário.
+- Para comparar com outro mês/estado use comparar_referencia (não altera nada). mudar_referencia só com pedido do usuário.
 - Para organizar o orçamento em etapas (1 PINTURA › 1.1, 1.2...), crie macroitens com criar_macroitem e informe
   macroitem em cada item de adicionar_itens. A numeração é automática.
 """
@@ -59,6 +65,22 @@ def _ref_txt(row):
     return fmt_ref(row)
 
 
+REF_DESC = 'Mês e estado do SINAPI, ex.: "MG 11/2026" ou "RR 11/2026 desonerado". Vazio = data-base da cesta ou referência padrão.'
+Referencia = Annotated[str, Field(description=REF_DESC)]
+
+
+def _ctx(con, referencia="", cesta=None):
+    ctx = refs.contexto(con, cesta)
+    if referencia:
+        ctx["SINAPI"] = refs.interpretar(con, referencia, ctx["SINAPI"])
+    return ctx
+
+
+def _nao_achou(con, o_que, base, ctx):
+    ref = ctx.get(base.strip().upper())
+    return f"{o_que} não existe em {fmt_ref(ref) if ref else base}"
+
+
 def _extra(row):
     return json.loads(row["extra"]) if row["extra"] else {}
 
@@ -66,24 +88,23 @@ def _extra(row):
 # ================================================================ consulta
 @mcp.tool(annotations=LEITURA)
 def listar_referencias() -> list[dict]:
-    """Lista as referências importadas (base, UF/região, mês, desoneração) e quantas composições/insumos cada uma tem.
-    A busca usa por padrão a referência mais recente de cada base."""
+    """Lista as referências importadas (base, mês, estados, desoneração), quantas composições/insumos têm e qual é a padrão,
+    usada quando não se informa cesta nem referencia."""
     con = _con()
     try:
-        ativas = {r["id"] for r in search.referencias_ativas(con)}
-        rows = con.execute(
-            """SELECT r.*, (SELECT count(*) FROM composicao c WHERE c.ref_id=r.id) n_comp,
-                      (SELECT count(*) FROM insumo i WHERE i.ref_id=r.id) n_ins
-               FROM referencia r ORDER BY base, mes_ano DESC""").fetchall()
-        return [dict(referencia=_ref_txt(r), base=r["base"], localidade=r["regiao"], mes_ano=r["mes_ano"],
-                     desonerado=bool(r["desonerado"]), composicoes=r["n_comp"], insumos=r["n_ins"],
-                     mais_recente=r["id"] in ativas) for r in rows]
+        padrao = {b: refs.padrao(con, b) for b in refs.BASES}
+        return [dict(base=r["base"], mes_ano=r["mes_ano"], estados=r["ufs"], localidade=None if r["nacional"] else r["regiao"],
+                     desoneracao=["desonerado" if d else "não desonerado" for d in r["regimes"]],
+                     composicoes=r["n_comp"], insumos=r["n_ins"],
+                     padrao=fmt_ref(padrao[r["base"]]) if padrao[r["base"]]["catalogo_id"] == r["id"] else None)
+                for r in refs.agrupadas(con)]
     finally:
         con.close()
 
 
 @mcp.tool(annotations=LEITURA)
-def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite: int = 15) -> dict:
+def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite: int = 15,
+           cesta_id: int | None = None, referencia: Referencia = "") -> dict:
     """Busca composições e insumos por descrição (palavras em qualquer ordem, sem acento) ou por código.
 
     Args:
@@ -92,20 +113,22 @@ def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite
         tipo: "composicao", "insumo" ou vazio para ambos.
         unidade: filtra pela unidade exata (ex.: "m2", "m3").
         limite: máximo de resultados (1 a 50).
+        cesta_id: mostra os preços da data-base desta cesta (use ao montar um orçamento).
     """
     con = _con()
     try:
-        ref_ids = [r["id"] for r in search.referencias_ativas(con) if not base or r["base"] == base.upper()]
+        ctx = _ctx(con, referencia, _cesta(con, cesta_id) if cesta_id else None)
+        ref_ids = [r["id"] for b, r in ctx.items() if r and (not base or b == base.upper())]
         t = {"composicao": "C", "composição": "C", "insumo": "I"}.get(tipo.lower(), "")
         if base.upper() in ("PROPRIA", "PRÓPRIA"):
             total, linhas = 0, []
         else:
             total, linhas = search.buscar(con, texto, ref_ids, t, unidade, limite=max(1, min(limite, 50)))
-        props = [] if (base and base.upper() not in ("PROPRIA", "PRÓPRIA")) or t == "I" else proprias.buscar(con, texto)
+        props = [] if (base and base.upper() not in ("PROPRIA", "PRÓPRIA")) or t == "I" else proprias.buscar(con, texto, ctx=ctx)
         props = [p for p in props if not unidade or p["unidade"].lower() == unidade.lower()]
         return dict(total=total + len(props), resultados=[dict(
             base=proprias.BASE, tipo="composicao", codigo=p["codigo"], descricao=p["descricao"], unidade=p["unidade"],
-            preco=p["custo"] if not p["faltando"] else None, referencia="Composição própria (preço atual)")
+            preco=p["custo"] if not p["faltando"] else None, referencia="Composição própria, calculada em " + "; ".join(fmt_ref(r) for r in ctx.values() if r))
             for p in props] + [dict(
             base=r["base"], tipo="composicao" if r["tipo"] == "C" else "insumo", codigo=r["codigo"],
             descricao=r["descricao"], unidade=r["unidade"], preco=r["preco"],
@@ -117,15 +140,18 @@ def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite
 
 
 @mcp.tool(annotations=LEITURA)
-def detalhar_composicao(codigo: str, base: str = "SINAPI") -> dict:
+def detalhar_composicao(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Composição analítica: custo unitário, divisão de custos, itens (insumos e subcomposições com coeficiente,
     preço e total), dados SETOP (produção da equipe, custo horário, fórmula) e caderno técnico SINAPI."""
     con = _con()
     try:
-        tipo, c = orcamento.localizar(con, base, codigo)
+        ctx = _ctx(con, referencia)
+        tipo, c = orcamento.localizar(con, base, codigo, ctx, None if base.upper().startswith("PR") else "C")
         if tipo != "C":
-            return dict(erro=f"Composição {codigo} não encontrada na base {base}.")
-        itens = con.execute("SELECT * FROM comp_item WHERE composicao_id=? ORDER BY ordem", (c["id"],)).fetchall()
+            return dict(erro=_nao_achou(con, f"Composição {codigo}", base, ctx))
+        if c["base"] == proprias.BASE:
+            return dict(erro="Use detalhar_composicao_propria para composições próprias.")
+        itens = refs.itens(con, c, ctx[c["base"]])
         ex = _extra(c)
         modo, cads = _cadernos(con, c) if c["base"] == "SINAPI" else (None, [])
         return dict(
@@ -139,7 +165,8 @@ def detalhar_composicao(codigo: str, base: str = "SINAPI") -> dict:
             itens=[dict(grupo=i["grupo"] or ("Composições auxiliares" if i["tipo_item"] == "COMPOSICAO" else "Insumos"),
                         tipo=i["tipo_item"].lower(), codigo=i["codigo"], descricao=i["descricao"], unidade=i["unidade"],
                         coeficiente=i["coeficiente"], preco_unitario=i["preco_unit"], total=i["custo"],
-                        observacao="valores por hora (÷ produção da equipe)" if i["grupo"] in ("Equipamento", "Mão-de-Obra") else None)
+                        observacao="valores por hora (÷ produção da equipe)" if i["grupo"] in ("Equipamento", "Mão-de-Obra")
+                        else "sem preço no estado: usado o de São Paulo, como no SINAPI" if i["preco_sp"] else None)
                    for i in itens],
             caderno_tecnico=dict(situacao=modo, links=[f"{URL}/caderno/{quote(k['arquivo'])}#page={k['pagina']}" for k in cads])
             if modo else None,
@@ -149,27 +176,23 @@ def detalhar_composicao(codigo: str, base: str = "SINAPI") -> dict:
 
 
 @mcp.tool(annotations=LEITURA)
-def detalhar_insumo(codigo: str, base: str = "SINAPI") -> dict:
+def detalhar_insumo(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Insumo: preço, classe, família de insumos (SINAPI) e composições que o utilizam."""
     con = _con()
     try:
-        tipo, i = orcamento.localizar(con, base, codigo)
+        ctx = _ctx(con, referencia)
+        tipo, i = orcamento.localizar(con, base, codigo, ctx, "I")
         if tipo != "I":
-            return dict(erro=f"Insumo {codigo} não encontrado na base {base}.")
-        usado = con.execute(
-            """SELECT p.codigo, p.descricao, p.unidade, it.coeficiente FROM comp_item it
-               JOIN composicao p ON p.id=it.composicao_id WHERE p.ref_id=? AND it.codigo=? ORDER BY p.codigo""",
-            (i["ref_id"], i["codigo"])).fetchall()
-        familia = con.execute(
-            """SELECT representado, descricao, unidade, coeficiente, categoria FROM familia_insumo
-               WHERE ref_id=? AND representativo=(SELECT representativo FROM familia_insumo
-                                                 WHERE ref_id=? AND representado=? LIMIT 1)""",
-            (i["ref_id"], i["ref_id"], i["codigo"])).fetchall()
+            return dict(erro=_nao_achou(con, f"Insumo {codigo}", base, ctx))
+        ref = ctx[i["base"]]
+        usado = refs.usado_em(con, ref, i["codigo"], "INSUMO", limite=100000)
+        campos = ("representado", "descricao", "unidade", "coeficiente", "categoria")
+        familia = [{k: f[k] for k in campos} for f in refs.familia(con, ref, i["codigo"])]
         return dict(
             base=i["base"], codigo=i["codigo"], descricao=i["descricao"], unidade=i["unidade"], preco=i["preco"],
             classe=i["classe"], origem_preco=i["origem"], referencia=_ref_txt(i),
-            familia=[dict(r) for r in familia] if len(familia) > 1 else [],
-            usado_em_total=len(usado), usado_em=[dict(r) for r in usado[:25]],
+            familia=familia if len(familia) > 1 else [],
+            usado_em_total=len(usado), usado_em=[{k: r[k] for k in ("codigo", "descricao", "unidade", "coeficiente")} for r in usado[:25]],
             link=f"{URL}/i/{i['id']}")
     finally:
         con.close()
@@ -182,6 +205,10 @@ class ItemNovo(BaseModel):
     quantidade: float = Field(description="Quantidade na unidade do item")
     preco: float | None = Field(None, description="Só para itens sem preço fixo (fórmula SETOP) ou se o usuário pedir outro preço")
     macroitem: str | None = Field(None, description="Macroitem onde o item entra: número (\"2\") ou nome (\"PINTURA\"). Vazio = fim do orçamento")
+
+
+def _data_base(con, c):
+    return [fmt_ref(r) for r in refs.contexto(con, c).values() if r]
 
 
 def _cesta(con, cesta_id):
@@ -200,7 +227,7 @@ def listar_cestas() -> list[dict]:
         for c in con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC").fetchall():
             itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? AND nivel='item'", (c["id"],)).fetchall()
             _, sem, com = orcamento.totais(c["bdi"], itens)
-            out.append(dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], itens=len(itens),
+            out.append(dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], data_base=_data_base(con, c), itens=len(itens),
                             total_sem_bdi=sem, total_com_bdi=com, atualizado_em=c["atualizado_em"]))
         return out
     finally:
@@ -215,7 +242,8 @@ def ver_cesta(cesta_id: int) -> dict:
         c = _cesta(con, cesta_id)
         itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta_id,)).fetchall()
         linhas, sem, com = orcamento.estruturar(c["bdi"], itens)
-        return dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], total_sem_bdi=sem, total_com_bdi=com,
+        return dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], data_base=_data_base(con, c),
+                    total_sem_bdi=sem, total_com_bdi=com,
                     itens=[dict(item_id=l["id"], item=l["num"], macroitem=True, descricao=l["descricao"],
                                 subtotal_sem_bdi=l["subtotal_sem"], subtotal_com_bdi=l["subtotal_com"])
                            if l.get("nivel") == "titulo" else
@@ -229,13 +257,15 @@ def ver_cesta(cesta_id: int) -> dict:
 
 
 @mcp.tool(annotations=ESCRITA)
-def criar_cesta(nome: str, bdi_percentual: float = 0) -> dict:
-    """Cria uma cesta (orçamento) vazia. bdi_percentual em % (ex.: 25 para 25%)."""
+def criar_cesta(nome: str, bdi_percentual: float = 0, referencia: Referencia = "") -> dict:
+    """Cria uma cesta (orçamento) vazia. bdi_percentual em % (ex.: 25 para 25%). A referencia vira a data-base dela."""
     con = _con()
     try:
+        ref = _ctx(con, referencia)["SINAPI"]
         with con:
-            cur = con.execute("INSERT INTO cesta (nome, bdi) VALUES (?,?)", (nome.strip() or "Orçamento", bdi_percentual))
-        return dict(id=cur.lastrowid, nome=nome, bdi_percentual=bdi_percentual, link=f"{URL}/cesta?id={cur.lastrowid}")
+            cid = orcamento.criar(con, nome.strip() or "Orçamento", bdi=bdi_percentual, sinapi=refs.chave(ref) if ref else "")
+        return dict(id=cid, nome=nome, bdi_percentual=bdi_percentual, data_base=_data_base(con, _cesta(con, cid)),
+                    link=f"{URL}/cesta?id={cid}")
     finally:
         con.close()
 
@@ -257,14 +287,53 @@ def editar_cesta(cesta_id: int, nome: str | None = None, bdi_percentual: float |
     return ver_cesta(cesta_id)
 
 
+@mcp.tool(annotations=LEITURA)
+def comparar_referencia(cesta_id: int, referencia: Referencia) -> dict:
+    """Compara os preços da cesta com os de outro mês/estado do SINAPI, sem alterar nada. Itens sem preço na referência
+    escolhida (ou com preço informado à mão) mantêm o atual nos dois totais; o motivo vem em cada item."""
+    con = _con()
+    try:
+        c = _cesta(con, cesta_id)
+        ctx = _ctx(con, referencia, c)
+        r = orcamento.comparar(con, c, ctx)
+        pct = lambda v: round(v, 2) if v is not None else None  # noqa: E731
+        return dict(cesta=c["nome"], data_base_atual=_data_base(con, c), comparada_com=fmt_ref(ctx["SINAPI"]),
+                    total_com_bdi_atual=r["com"], total_com_bdi_novo=r["com_novo"], diferenca_percentual=pct(r["dif"]),
+                    itens_que_mantem_preco=r["mantidos"],
+                    itens=[dict(item=l["num"], base=l["base"], codigo=l["codigo"], preco_atual=l["preco"],
+                                preco_novo=l["preco_novo"] if l["situacao"] == "ok" else None, diferenca_percentual=pct(l["dif"]),
+                                motivo=orcamento.MOTIVOS.get(l["situacao"])) for l in r["linhas"] if l.get("nivel") != "titulo"],
+                    link=f"{URL}/orcamento/comparar?id={cesta_id}&ref={refs.chave(ctx['SINAPI'])}")
+    finally:
+        con.close()
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
+def mudar_referencia(cesta_id: int, referencia: Referencia, atualizar_precos: bool = False, criar_copia: bool = True) -> dict:
+    """Muda a data-base SINAPI de um orçamento. Só use a pedido do usuário. Por padrão cria uma cópia e preserva o original.
+    atualizar_precos=False: os itens já lançados mantêm o preço e só os próximos usam a nova data-base.
+    atualizar_precos=True: troca os preços dos itens (exceto os informados à mão ou sem preço na nova referência)."""
+    con = _con()
+    try:
+        c = _cesta(con, cesta_id)
+        ref = _ctx(con, referencia, c)["SINAPI"]
+        with con:
+            if criar_copia:
+                cesta_id = orcamento.duplicar(con, cesta_id, f"{c['nome']} ({fmt_ref(ref)})")
+            n = orcamento.mudar_referencia(con, cesta_id, refs.chave(ref), atualizar_precos)
+    finally:
+        con.close()
+    return dict(precos_atualizados=n, copia_criada=criar_copia, cesta=ver_cesta(cesta_id))
+
+
 @mcp.tool(annotations=ESCRITA)
 def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
-    """Adiciona vários itens à cesta. O preço é o da referência mais recente da base (não informe preco,
+    """Adiciona vários itens à cesta. O preço é o da data-base da cesta (não informe preco,
     exceto em itens com custo por fórmula ou quando o usuário pedir um preço diferente)."""
     con = _con()
     adicionados, erros = [], []
     try:
-        _cesta(con, cesta_id)
+        ctx = _ctx(con, cesta=_cesta(con, cesta_id))
         with con:
             for it in itens:
                 titulo_id = None
@@ -273,9 +342,9 @@ def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
                     if not titulo_id:
                         erros.append(f"{it.base} {it.codigo}: macroitem \"{it.macroitem}\" não existe (crie com criar_macroitem)")
                         continue
-                tipo, row = orcamento.localizar(con, it.base, it.codigo)
+                tipo, row = orcamento.localizar(con, it.base, it.codigo, ctx)
                 if not tipo:
-                    erros.append(f"{it.base} {it.codigo}: não encontrado")
+                    erros.append(_nao_achou(con, f"{it.base} {it.codigo}", it.base, ctx))
                     continue
                 if row["preco_ref"] is None and it.preco is None:
                     erros.append(f"{it.base} {it.codigo}: sem preço fixo ({_extra(row).get('custo_formula') or 'sem custo'}); "
@@ -283,7 +352,8 @@ def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
                     continue
                 item_id = orcamento.adicionar(con, cesta_id, tipo, row, it.quantidade, it.preco, titulo_id=titulo_id)
                 adicionados.append(dict(item_id=item_id, base=row["base"], codigo=row["codigo"], unidade=row["unidade"],
-                                        quantidade=it.quantidade, preco=it.preco if it.preco is not None else row["preco_ref"]))
+                                        quantidade=it.quantidade, preco=it.preco if it.preco is not None else row["preco_ref"],
+                                        referencia=row["referencia"] if row["base"] == proprias.BASE else fmt_ref(row)))
     finally:
         con.close()
     return dict(adicionados=adicionados, erros=erros, cesta=ver_cesta(cesta_id))
@@ -367,14 +437,14 @@ def _propria(con, codigo):
     return c
 
 
-def _detalhe_propria(con, comp_id):
-    r = proprias.resumo(con, comp_id)
+def _detalhe_propria(con, comp_id, ctx):
+    r = proprias.resumo(con, comp_id, ctx)
     c = r["comp"]
     return dict(base=proprias.BASE, codigo=c["codigo"], descricao=c["descricao"], unidade=c["unidade"], obs=c["obs"],
                 custo_unitario=r["custo"], itens_sem_preco=r["faltando"], referencias=r["refs"],
                 itens=[dict(base=i["base"], tipo="composicao" if i["tipo"] == "C" else "insumo", codigo=i["codigo"],
                             descricao=i["descricao"], unidade=i["unidade"], coeficiente=i["coeficiente"],
-                            preco_unitario=i["preco"], total=round(i["total"], 4) if i["total"] is not None else None)
+                            preco_unitario=i["preco"], preco_de_sao_paulo=i["preco_sp"] or None, total=round(i["total"], 4) if i["total"] is not None else None)
                             for i in r["itens"]],
                 link=f"{URL}/propria/{c['id']}")
 
@@ -392,45 +462,50 @@ def listar_composicoes_proprias() -> list[dict]:
 
 
 @mcp.tool(annotations=LEITURA)
-def detalhar_composicao_propria(codigo: str) -> dict:
+def detalhar_composicao_propria(codigo: str, referencia: Referencia = "") -> dict:
     """Analítica de uma composição própria (PROP-001...): itens com coeficiente, preço atual e total."""
     con = _con()
     try:
-        return _detalhe_propria(con, _propria(con, codigo)["id"])
+        return _detalhe_propria(con, _propria(con, codigo)["id"], _ctx(con, referencia))
     finally:
         con.close()
 
 
 @mcp.tool(annotations=ESCRITA)
-def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropria], obs: str = "") -> dict:
+def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropria], obs: str = "",
+                             referencia: Referencia = "") -> dict:
     """Cria e salva uma composição própria com insumos/composições SINAPI ou SETOP e seus coeficientes.
     Ex.: desobstrução de vaso = encanador 1,0 H + auxiliar de encanador 1,0 H por UN.
     Mostre os itens e coeficientes ao usuário antes de criar."""
     con = _con()
     try:
+        ctx = _ctx(con, referencia)
         with con:
             cid, codigo, erros = proprias.criar(con, descricao, unidade, obs,
-                                                [(i.base, i.codigo, i.coeficiente) for i in itens])
-        return dict(criada=codigo, erros=erros, composicao=_detalhe_propria(con, cid))
+                                                [(i.base, i.codigo, i.coeficiente) for i in itens], ctx)
+        return dict(criada=codigo, erros=erros, composicao=_detalhe_propria(con, cid, ctx))
     finally:
         con.close()
 
 
 @mcp.tool(annotations=ESCRITA)
-def copiar_composicao_oficial(codigo: str, base: str = "SINAPI") -> dict:
+def copiar_composicao_oficial(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Cria uma composição própria editável a partir de uma composição oficial SINAPI ou SETOP (mesmos itens e
     coeficientes). Use para montar composições semelhantes: copie e depois ajuste com editar_composicao_propria.
     SETOP: equipamento e mão de obra viram coeficiente por unidade (÷ produção da equipe), como na planilha oficial."""
     con = _con()
     try:
-        tipo, c = orcamento.localizar(con, base, codigo)
-        if tipo != "C" or base.upper() not in ("SINAPI", "SETOP"):
-            return dict(erro=f"Composição {codigo} não encontrada na base {base}.")
+        ctx = _ctx(con, referencia)
+        if base.strip().upper() not in refs.BASES:
+            return dict(erro="Só composições SINAPI ou SETOP podem ser copiadas.")
+        tipo, c = orcamento.localizar(con, base, codigo, ctx, "C")
+        if tipo != "C":
+            return dict(erro=_nao_achou(con, f"Composição {codigo}", base, ctx))
         with con:
             novo, erro = proprias.copiar_oficial(con, c["id"])
         if erro:
             return dict(erro=erro)
-        d = _detalhe_propria(con, novo)
+        d = _detalhe_propria(con, novo, ctx)
         return dict(criada=d["codigo"], custo_oficial=c["custo"], composicao=d)
     finally:
         con.close()
@@ -438,18 +513,19 @@ def copiar_composicao_oficial(codigo: str, base: str = "SINAPI") -> dict:
 
 @mcp.tool(annotations=ESCRITA)
 def editar_composicao_propria(codigo: str, descricao: str | None = None, unidade: str | None = None,
-                              obs: str | None = None, itens: list[ItemPropria] | None = None) -> dict:
+                              obs: str | None = None, itens: list[ItemPropria] | None = None,
+                              referencia: Referencia = "") -> dict:
     """Altera uma composição própria. Se itens for informado, SUBSTITUI todos os itens pela nova lista.
     Orçamentos que já usam a composição não mudam (preço congelado)."""
     con = _con()
     try:
-        c = _propria(con, codigo)
+        c, ctx = _propria(con, codigo), _ctx(con, referencia)
         erros = []
         with con:
             proprias.editar(con, c["id"], descricao, unidade, obs)
             if itens is not None:
-                erros = proprias.substituir_itens(con, c["id"], [(i.base, i.codigo, i.coeficiente) for i in itens])
-        return dict(erros=erros, composicao=_detalhe_propria(con, c["id"]))
+                erros = proprias.substituir_itens(con, c["id"], [(i.base, i.codigo, i.coeficiente) for i in itens], ctx)
+        return dict(erros=erros, composicao=_detalhe_propria(con, c["id"], ctx))
     finally:
         con.close()
 

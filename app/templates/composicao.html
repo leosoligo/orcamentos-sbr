@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}{{ c.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
@@ -9,14 +10,21 @@
     <span class="tag tag-tipo">Composição</span>
     <span class="cod grande">{{ c.codigo }}</span>
     <span class="ref-info">{{ ref|ref }}</span>
+    {% if ref.base == "SINAPI" %}
+    <form class="ref-linha" action="{{ B }}/trocar/{{ c.codigo }}" method="get" data-auto>
+      <input type="hidden" name="de" value="{{ ref.id }}"><span>Ver em</span> {{ sel.seletor(ref) }}
+    </form>
+    {% endif %}
   </div>
+  {% if request.query_params.ausente %}<p class="aviso">Este código não existe na referência escolhida. Continua exibindo {{ ref|ref }}.</p>
+  {% elif request.query_params.outra %}<p class="aviso">Este código não existe na data-base em uso. Exibindo {{ ref|ref }}.</p>{% endif %}
   <h1>{{ c.descricao }}</h1>
   {% if c.classe %}<p class="caminho">{{ c.classe }}{% if c.tipo %} › {{ c.tipo }}{% endif %}{% if c.agrupador %} › {{ c.agrupador }}{% endif %}</p>{% endif %}
 
   <div class="preco-linha">
     <div><span class="rotulo">Unidade</span><span class="valor">{{ c.unidade }}</span></div>
     <div><span class="rotulo">Custo unitário</span>
-      <span class="valor destaque">{% if c.custo is not none %}R$ {{ c.custo|num }}{% elif extra.custo_formula %}{{ extra.custo_formula }}{% else %}—{% endif %}</span>
+      <span class="valor destaque">{% if c.custo is not none %}R$ {{ c.custo|num }}{% elif extra.custo_formula %}{{ extra.custo_formula }}{% elif extra.situacao %}<small>sem custo publicado</small>{% else %}—{% endif %}</span>
     </div>
     <div class="acoes">
       <button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>
@@ -47,6 +55,7 @@
 
   {% set partes = [("Mão de obra", c.custo_mo), ("Material", c.custo_mat), ("Equipamento", c.custo_equip),
                    ("Serviços" if ref.base == "SETOP" else "Terceiros", c.custo_terc), ("Outros", c.custo_outros)] %}
+  {% if ref.nacional and c.custo and c.custo_mo is not none %}{% set partes = [("Mão de obra", c.custo_mo), ("Demais custos", c.custo - c.custo_mo)] %}{% endif %}
   {% set partes = partes|selectattr(1)|list %}
   {% if partes and c.custo %}
   <div class="composicao-custo">
@@ -56,6 +65,8 @@
     </ul>
   </div>
   {% endif %}
+
+  {% if extra.pct_sp %}<p class="nota">{{ (extra.pct_sp * 100)|num }}% deste custo usa preços de São Paulo, atribuídos pelo SINAPI a insumos sem preço em {{ ref.uf }}.</p>{% endif %}
 
   {% if ref.base == "SETOP" and (c.producao or extra.producao_formula) %}
   <dl class="setop-dados">

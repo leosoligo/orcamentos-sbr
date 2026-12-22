@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "_ref.html" as r with context %}
+{% block title %}Comparar preços · {{ cesta.nome }}{% endblock %}
+{% macro dif(v) %}{% if v is not none %}<span class="dif {{ 'sobe' if v > 0.005 else 'desce' if v < -0.005 }}">{{ "+" if v > 0.005 }}{{ v|num(1) }}%</span>{% endif %}{% endmacro %}
+{% block conteudo %}
+<div class="cesta-topo"><a href="{{ B }}/orcamento?id={{ cesta.id }}" class="voltar">← {{ cesta.nome }}</a></div>
+
+<article class="cartao">
+  <h1>Comparar preços</h1>
+  <form class="ref-linha" action="{{ B }}/orcamento/comparar" method="get" data-auto>
+    <input type="hidden" name="id" value="{{ cesta.id }}">
+    <span>Comparar com o SINAPI</span> {{ r.seletor(nova) }}
+    <noscript><button class="btn">Comparar</button></noscript>
+  </form>
+  <dl class="cmp-resumo">
+    <div><dt>Hoje no orçamento</dt><dd>R$ {{ c.com|num }}</dd><small>{{ atual|ref if atual else "data-base não disponível" }}</small></div>
+    <div><dt>Com os novos preços</dt><dd class="destaque">R$ {{ c.com_novo|num }}</dd><small>{{ nova|ref }}</small></div>
+    <div><dt>Diferença</dt><dd>R$ {{ (c.com_novo - c.com)|num }}</dd><small>{{ dif(c.dif) }}</small></div>
+  </dl>
+  <p class="nota">Totais com BDI de {{ cesta.bdi|num }}%. Nada foi alterado: esta página só compara.{% if c.mantidos %}
+    <b>{{ c.mantidos }} {{ "item mantém" if c.mantidos == 1 else "itens mantêm" }} o preço atual nos dois totais</b> (motivo indicado na linha).{% endif %}</p>
+  <div class="acoes cmp-acoes">
+    <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/referencia">
+      <input type="hidden" name="ref" value="{{ chave_ref(nova) }}">
+      <button class="btn primario" name="modo" value="copia" title="O orçamento atual não muda">Criar cópia com estes preços</button>
+      <button class="btn" name="modo" value="atualizar" onclick="return confirm('Trocar os preços de {{ c.atualizados }} item(ns) deste orçamento por {{ nova|ref }}? Os preços atuais serão substituídos.')">Atualizar este orçamento</button>
+      {% if not atual or chave_ref(atual) != chave_ref(nova) %}<button class="btn" name="modo" value="proximos" title="Os itens já lançados não mudam de preço">Usar só nos próximos itens</button>{% endif %}
+    </form>
+  </div>
+
+  <table class="itens cesta-itens cmp">
+    <thead><tr><th>Item</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Quant.</th>
+      <th class="n">Preço atual</th><th class="n">Preço novo</th><th class="n">Dif.</th><th class="n">Total atual</th><th class="n">Total novo</th></tr></thead>
+    <tbody>
+    {% for it in c.linhas %}
+      {% if it.nivel == "titulo" %}
+      <tr class="macro"><td class="ordem">{{ it.num }}</td><td colspan="6">{{ it.descricao }}</td><td class="n">{{ dif(it.dif) }}</td>
+        <td class="n forte" data-label="Atual">{{ it.subtotal_com|num }}</td><td class="n forte" data-label="Novo">{{ it.subtotal_novo|num }}</td></tr>
+      {% else %}
+      <tr>
+        <td class="ordem">{{ it.num }}</td>
+        <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span> {{ it.codigo }}</td>
+        <td class="desc">{{ it.descricao }}
+          {% if it.situacao != "ok" %}<small class="det alerta">Mantém o preço: {{ motivos[it.situacao] }}</small>{% endif %}</td>
+        <td class="un" data-label="Un">{{ it.unidade }}</td>
+        <td class="n" data-label="Quant.">{{ it.quantidade|coef }}</td>
+        <td class="n" data-label="Preço atual">{{ it.preco|num }}</td>
+        <td class="n" data-label="Preço novo">{{ it.preco_novo|num if it.situacao == "ok" else "—" }}</td>
+        <td class="n" data-label="Dif.">{{ dif(it.dif) if it.situacao == "ok" }}</td>
+        <td class="n" data-label="Total atual">{{ it.total|num }}</td>
+        <td class="n forte" data-label="Total novo">{{ it.total_novo|num }}</td>
+      </tr>
+      {% endif %}
+    {% else %}<tr><td colspan="10">Orçamento vazio.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</article>
+{% endblock %}

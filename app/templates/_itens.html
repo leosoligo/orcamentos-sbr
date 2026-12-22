@@ -30,6 +30,7 @@
               {% elif nome == "Mão-de-Obra" %}Encargos {{ ex.encargos|num }}%{% if ex.nr_salarios %} · {{ ex.nr_salarios|coef }} salários{% endif %}
               {% elif ex.formula %}Fórmula {{ ex.formula }} · X1 {{ ex.x1|coef }} · X2 {{ ex.x2|coef }} · dens. {{ ex.densidade|coef }}{% endif %}
             </small>{% endif %}
+            {% if it.preco_sp %}<small class="det alerta">Sem preço no estado: usado o de São Paulo, como no SINAPI</small>{% endif %}
             {% if it.origem and it.origem != "COEFICIENTE DE REPRESENTATIVIDADE" %}<small class="det">{{ it.origem|title }}</small>{% endif %}
           </td>
           <td class="un" data-label="Un">{{ it.unidade }}</td>

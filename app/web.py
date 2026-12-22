@@ -1,5 +1,6 @@
 """Infraestrutura compartilhada pelas rotas: conexão, templates e filtros."""
 import json
+import os
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
@@ -8,7 +9,7 @@ from app import db
 
 BASE_DIR = Path(__file__).parent
 PREFIXO = "/ConsultaReferencias"  # caminho público (Tailscale Funnel) e local
-SOURCE_DIR = BASE_DIR.parent / "Source"
+SOURCE_DIR = Path(os.environ.get("CONSULTAREF_SOURCE", BASE_DIR.parent / "Source"))
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
@@ -66,9 +67,10 @@ def obter_cesta_ativa(con, request, criar=True, palpite=True):
     if not row:
         row = con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC LIMIT 1").fetchone()
     if not row and criar:
+        from app import orcamento
         with con:
-            cur = con.execute("INSERT INTO cesta (nome) VALUES ('Orçamento 1')")
-        row = con.execute("SELECT * FROM cesta WHERE id=?", (cur.lastrowid,)).fetchone()
+            novo = orcamento.criar(con, "Orçamento 1")
+        row = con.execute("SELECT * FROM cesta WHERE id=?", (novo,)).fetchone()
     if not row:
         return None
     n = con.execute("SELECT count(*) FROM cesta_item WHERE cesta_id=? AND nivel='item'", (row["id"],)).fetchone()[0]
@@ -93,4 +95,19 @@ def lista_cestas():
         con.close()
 
 
-templates.env.globals.update(cesta_atual=cesta_atual, lista_cestas=lista_cestas, B=PREFIXO)
+def opcoes_sinapi():
+    from app import refs
+    con = db.connect()
+    try:
+        return refs.opcoes(con)
+    finally:
+        con.close()
+
+
+def chave_ref(r):
+    from app import refs
+    return refs.chave(r) if r else ""
+
+
+templates.env.globals.update(cesta_atual=cesta_atual, lista_cestas=lista_cestas, opcoes_sinapi=opcoes_sinapi,
+                             chave_ref=chave_ref, B=PREFIXO)

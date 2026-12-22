@@ -13,7 +13,7 @@
     </form>
   </details>
 </div>
-<p class="nota">O custo usa a referência mais recente de cada item. Ao entrar num orçamento, o preço fica congelado no orçamento.</p>
+<p class="nota">Custos em {{ ref_padrao|ref if ref_padrao else 'referência padrão' }} (referência padrão). Ao entrar num orçamento, vale a data-base dele e o preço fica congelado.</p>
 
 {% if lista %}
 <div class="orc-lista">

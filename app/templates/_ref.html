@@ -1,0 +1,16 @@
+{# Seletor da referência SINAPI: mês/regime + estado. O valor (chave) fica no campo oculto; ver "seletor de referência" no app.js.
+   padrao: chave que equivale a "não informado" (o campo vai vazio). #}
+{% macro seletor(atual, padrao=None, nome="ref") %}
+{% set ops = opcoes_sinapi() %}
+{% set v = "%s:%d"|format(atual.mes_ano, atual.desonerado) if atual else "" %}
+<span class="ref-sel" data-ref-sel{% if padrao %} data-padrao="{{ chave_ref(padrao) }}"{% endif %}>
+  <select data-mes aria-label="Mês de referência do SINAPI">
+    {% if not atual %}<option value="" selected disabled>Escolha o mês</option>{% endif %}
+    {% for o in ops %}<option value="{{ o.valor }}" data-ufs="{{ o.ufs|join(',') }}" {% if o.valor == v %}selected{% endif %}>{{ o.rotulo }}</option>{% endfor %}
+  </select>
+  <select data-uf aria-label="Estado de referência">
+    {% for o in ops if o.valor == v %}{% for uf in o.ufs %}<option {% if uf == atual.uf %}selected{% endif %}>{{ uf }}</option>{% endfor %}{% endfor %}
+  </select>
+  <input type="hidden" name="{{ nome }}" data-ref value="{{ '' if padrao and atual and chave_ref(padrao) == chave_ref(atual) else chave_ref(atual) }}">
+</span>
+{% endmacro %}

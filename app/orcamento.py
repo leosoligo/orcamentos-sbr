@@ -8,25 +8,121 @@ from datetime import datetime
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+from app import refs
 from app.web import fmt_ref
 
 
-def localizar(con, base, codigo):
-    """Composição ou insumo (base + código) na referência mais recente que o contém.
-    Retorna (tipo 'C'|'I', linha) ou (None, None)."""
+def localizar(con, base, codigo, ctx, tipo=None):
+    """Composição ou insumo (base + código) na referência do contexto `ctx` (refs.contexto).
+    Retorna (tipo 'C'|'I', linha) ou (None, None) se não existe nela: nunca procura em outro mês ou estado."""
     base = base.strip().upper()
     if base in ("PROPRIA", "PRÓPRIA"):
         from app import proprias
-        row = proprias.para_orcamento(con, codigo)
+        row = proprias.para_orcamento(con, codigo, ctx)
         return ("C", row) if row else (None, None)
-    for tipo, tabela, preco in (("C", "composicao", "custo"), ("I", "insumo", "preco")):
+    ref = ctx.get(base)
+    if not ref:
+        return None, None
+    for t, tabela, preco in (("C", "composicao", "custo"), ("I", "insumo", "preco")):
+        if tipo and t != tipo:
+            continue
         row = con.execute(
             f"""SELECT t.*, t.{preco} AS preco_ref, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado
                 FROM {tabela} t JOIN referencia r ON r.id=t.ref_id
-                WHERE r.base=? AND t.codigo=? ORDER BY r.mes_ano DESC LIMIT 1""", (base, codigo.strip().upper())).fetchone()
+                WHERE t.ref_id=? AND t.codigo=?""", (ref["id"], codigo.strip().upper())).fetchone()
         if row:
-            return tipo, row
+            return t, row
     return None, None
+
+
+def criar(con, nome, os="", bdi=0, sinapi=""):
+    """Orçamento novo. A data-base (SINAPI escolhido ou padrão; SETOP padrão) fica gravada nele."""
+    ctx = refs.contexto(con, sinapi=sinapi)
+    return con.execute("INSERT INTO cesta (nome, os, bdi, ref_sinapi, ref_setop) VALUES (?,?,?,?,?)",
+                       (nome, os, bdi, *(refs.chave(ctx[b]) if ctx[b] else "" for b in refs.BASES))).lastrowid
+
+
+def _reprecificar(con, it, ctx, por_texto):
+    """Novo preço de um item no contexto. Retorna (situacao, linha nova|None):
+    ok | manual (preço editado à mão) | ausente (código não existe) | sem_preco | unidade (mudou)."""
+    if it["base"] == "PROPRIA":  # refaz a analítica congelada, sem puxar edições posteriores da composição
+        ex = json.loads(it["extra"]) if it["extra"] else {}
+        if it["preco"] is None or not ex.get("itens") or abs(it["preco"] - (ex.get("custo") or 0)) > .005:
+            return "manual", None
+        from app import proprias
+        itens, custo, faltando, textos = proprias.precificar(con, ex["itens"], ctx)
+        if faltando:
+            return "sem_preco", None
+        chaves = ("base", "tipo", "codigo", "descricao", "unidade", "coeficiente", "preco", "total")
+        extra = dict(ex, custo=custo, refs=textos, itens=[{k: i.get(k) for k in chaves} for i in itens])
+        return "ok", dict(preco_ref=custo, descricao=it["descricao"], referencia="Própria · " + "; ".join(textos),
+                          extra=json.dumps(extra, ensure_ascii=False))
+    origem = por_texto.get(it["referencia"])
+    if not origem:
+        return "manual", None  # sem a tabela de origem não dá para saber se o preço foi editado: preserva
+    _, antes = localizar(con, it["base"], it["codigo"], {it["base"]: origem}, it["tipo"])
+    if antes and (antes["preco_ref"] is None or it["preco"] is None or abs(antes["preco_ref"] - it["preco"]) > .005):
+        return "manual", None
+    _, novo = localizar(con, it["base"], it["codigo"], ctx, it["tipo"])
+    if not novo:
+        return "ausente", None
+    if novo["preco_ref"] is None:
+        return "sem_preco", None
+    if (novo["unidade"] or "").upper() != (it["unidade"] or "").upper():
+        return "unidade", None
+    return "ok", dict(preco_ref=novo["preco_ref"], descricao=novo["descricao"], referencia=fmt_ref(novo), extra=it["extra"])
+
+
+MOTIVOS = {"manual": "preço informado à mão ou de tabela não disponível", "ausente": "código não existe na referência escolhida",
+           "sem_preco": "sem preço na referência escolhida", "unidade": "a unidade mudou na referência escolhida"}
+
+
+def comparar(con, cesta, ctx):
+    """Preços do orçamento hoje x preços no contexto `ctx`, sem gravar nada. Itens sem preço novo mantêm o atual nos dois totais."""
+    itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta["id"],)).fetchall()
+    por_texto = {fmt_ref(r): r for r in con.execute("SELECT * FROM referencia")}
+    linhas, sem, com = estruturar(cesta["bdi"], itens)
+    novos, situacao = [], {}
+    for it in itens:
+        if it["nivel"] == "titulo":
+            novos.append(dict(it))
+            continue
+        st, n = _reprecificar(con, it, ctx, por_texto)
+        situacao[it["id"]] = (st, n)
+        novos.append(dict(it, preco=n["preco_ref"]) if n else dict(it))
+    depois, sem2, com2 = estruturar(cesta["bdi"], novos)
+    saida = []
+    for a, d in zip(linhas, depois):
+        if a.get("nivel") == "titulo":
+            saida.append(dict(a, subtotal_novo=d["subtotal_com"], dif=_dif(a["subtotal_com"], d["subtotal_com"])))
+            continue
+        st, n = situacao[a["id"]]
+        saida.append(dict(a, situacao=st, novo=n, preco_novo=d["preco"], total_novo=d["total"], dif=_dif(a["preco"], d["preco"])))
+    mantidos = [l for l in saida if l.get("situacao") not in (None, "ok")]
+    return dict(linhas=saida, sem=sem, com=com, sem_novo=sem2, com_novo=com2, dif=_dif(com, com2), mantidos=len(mantidos),
+                atualizados=sum(l.get("situacao") == "ok" for l in saida))
+
+
+def _dif(a, b):
+    return (b / a - 1) * 100 if a and b is not None else None
+
+
+def mudar_referencia(con, cesta_id, sinapi, atualizar=False):
+    """Troca o SINAPI da data-base do orçamento. Os itens só mudam de preço com atualizar=True (e os editados à mão, nunca)."""
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+    ref = refs.por_chave(con, sinapi)
+    if not cesta or not ref or ref["base"] != "SINAPI":
+        raise KeyError(cesta_id)
+    n = 0
+    if atualizar:
+        for l in comparar(con, cesta, refs.contexto(con, cesta, sinapi))["linhas"]:
+            if l.get("situacao") == "ok":
+                con.execute("UPDATE cesta_item SET preco=?, descricao=?, referencia=?, extra=? WHERE id=?",
+                            (l["novo"]["preco_ref"], l["novo"]["descricao"], l["novo"]["referencia"], l["novo"]["extra"], l["id"]))
+                n += 1
+    con.execute("UPDATE cesta SET ref_sinapi=? WHERE id=?", (sinapi, cesta_id))
+    tocar(con, cesta_id)
+    return n
 
 
 def _ordem_no_fim(con, cesta_id, titulo_id=None):
@@ -196,8 +292,10 @@ def gerar_excel(con, cesta_id):
     ws["A1"] = cesta["nome"]
     ws["A1"].font = Font(size=14, bold=True)
     ws["A2"] = f"Gerado em {datetime.now():%d/%m/%Y %H:%M}"
-    refs = sorted({i["referencia"] for i in itens if i["referencia"]})
-    ws["A3"] = "Referências: " + "; ".join(refs)
+    textos = sorted({i["referencia"] for i in itens if i["referencia"]})
+    base = [fmt_ref(r) for r in refs.contexto(con, cesta).values() if r]
+    ws["A2"] = f"{ws['A2'].value} · Data-base: {'; '.join(base)}"
+    ws["A3"] = "Referências: " + "; ".join(textos)
     ws["G2"], ws["H2"] = "BDI", (cesta["bdi"] or 0) / 100
     ws["G2"].font = Font(bold=True)
     ws["H2"].number_format = "0.00%"
@@ -314,13 +412,13 @@ def listar(con):
     return saida
 
 
-def duplicar(con, cesta_id):
+def duplicar(con, cesta_id, nome=None):
     """Cópia do orçamento e dos itens; retorna o id novo."""
     c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
     if not c:
         raise KeyError(cesta_id)
-    cur = con.execute("INSERT INTO cesta (nome, bdi, os, obs, status) VALUES (?,?,?,?,?)",
-                      (f"{c['nome']} (cópia)", c["bdi"], c["os"], c["obs"], STATUS[0]))
+    cur = con.execute("INSERT INTO cesta (nome, bdi, os, obs, status, ref_sinapi, ref_setop) VALUES (?,?,?,?,?,?,?)",
+                      (nome or f"{c['nome']} (cópia)", c["bdi"], c["os"], c["obs"], STATUS[0], c["ref_sinapi"], c["ref_setop"]))
     novo = cur.lastrowid
     con.execute("""INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade,
                                           referencia, extra, nivel)

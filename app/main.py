@@ -8,8 +8,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db, proprias, search, usuario
-from app.web import BASE_DIR, PREFIXO, get_con, templates
+from app import auth, db, proprias, refs, search, usuario
+from app.web import BASE_DIR, PREFIXO, get_con, obter_cesta_ativa, templates
 
 app = FastAPI(title="Consulta Referências", docs_url=None, redoc_url=None)
 
@@ -33,17 +33,18 @@ with db.connect() as _con:
     db.init_db(_con)
 
 
-def _refs_selecionadas(con, base: str, ref: str):
-    """Referência específica (ref=id) ou as mais recentes, opcionalmente de uma base."""
-    todas = con.execute("SELECT * FROM referencia ORDER BY base, mes_ano DESC").fetchall()
-    if ref.isdigit():
-        return todas, [int(ref)]
-    ativas = search.referencias_ativas(con)
-    return todas, [r["id"] for r in ativas if not base or r["base"] == base]
-
-
-def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo=""):
-    todas, ref_ids = _refs_selecionadas(con, base, ref)
+def _contexto_busca(con, request, q, base, ref, tipo, unidade, classe, pagina, modo="", cesta_id=None):
+    """Preços da data-base do orçamento (o da página, ou o ativo neste aparelho) ou da referência padrão;
+    `ref` (chave SINAPI) troca o mês/estado só nesta consulta."""
+    if modo == "propria":
+        cesta = None
+    elif cesta_id:
+        cesta = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
+    else:
+        cesta = obter_cesta_ativa(con, request, criar=False, palpite=False)
+    ctx_base = refs.contexto(con, cesta)
+    ctx = refs.contexto(con, cesta, ref)
+    ref_ids = [r["id"] for b, r in ctx.items() if r and (not base or b == base)]
     por_pagina = 50
     pagina = max(1, pagina)
     if base == proprias.BASE:
@@ -53,14 +54,14 @@ def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo=""):
                                       limite=por_pagina, offset=(pagina - 1) * por_pagina)
     # composições próprias entram no topo da 1ª página (não no editor de próprias: sem aninhamento)
     lista_proprias = []
-    if q and modo != "propria" and base in ("", proprias.BASE) and tipo in ("", "C") and pagina == 1 and not ref.isdigit():
-        lista_proprias = proprias.buscar(con, q)
+    if q and modo != "propria" and base in ("", proprias.BASE) and tipo in ("", "C") and pagina == 1:
+        lista_proprias = proprias.buscar(con, q, ctx=ctx)
     tk = search.tokens(q)
     resultados = [dict(r, desc_hl=search.marcar(r["descricao"], tk)) for r in linhas]
     return dict(q=q, base=base, ref=ref, tipo=tipo, unidade=unidade, classe=classe, pagina=pagina, modo=modo,
                 total=total + len(lista_proprias), proprias=lista_proprias, resultados=resultados, por_pagina=por_pagina,
                 paginas=(total + por_pagina - 1) // por_pagina,
-                referencias=todas, classes=search.classes(con, ref_ids),
+                ctx=ctx, ref_sinapi=ctx["SINAPI"], ref_padrao=ctx_base["SINAPI"], cesta_ref=cesta, classes=search.classes(con, ref_ids),
                 favoritos=con.execute("SELECT * FROM favorito ORDER BY base, codigo").fetchall() if not q else [],
                 recentes=con.execute("SELECT * FROM recente ORDER BY visto_em DESC LIMIT 12").fetchall() if not q else [])
 
@@ -69,27 +70,15 @@ def _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo=""):
 @app.get("/pesquisa", response_class=HTMLResponse)
 def index(request: Request, q: str = "", base: str = "", ref: str = "", tipo: str = "", unidade: str = "",
           classe: str = "", pagina: int = 1, con=Depends(get_con)):
-    ctx = _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina)
+    ctx = _contexto_busca(con, request, q, base, ref, tipo, unidade, classe, pagina)
     return templates.TemplateResponse(request, "index.html", ctx)
 
 
 @app.get("/buscar", response_class=HTMLResponse)
 def buscar(request: Request, q: str = "", base: str = "", ref: str = "", tipo: str = "", unidade: str = "",
-           classe: str = "", pagina: int = 1, modo: str = "", con=Depends(get_con)):
-    ctx = _contexto_busca(con, q, base, ref, tipo, unidade, classe, pagina, modo)
+           classe: str = "", pagina: int = 1, modo: str = "", cesta: int | None = None, con=Depends(get_con)):
+    ctx = _contexto_busca(con, request, q, base, ref, tipo, unidade, classe, pagina, modo, cesta)
     return templates.TemplateResponse(request, "_resultados.html", ctx)
-
-
-def _itens(con, comp):
-    """Itens da composição com o id do cadastro (para link/expansão)."""
-    return con.execute(
-        """SELECT i.*, c2.id AS comp_id, n.id AS insumo_id
-           FROM comp_item i
-           LEFT JOIN composicao c2 ON i.tipo_item='COMPOSICAO' AND c2.ref_id=? AND c2.codigo=i.codigo
-           LEFT JOIN insumo n      ON i.tipo_item='INSUMO'     AND n.ref_id=?  AND n.codigo=i.codigo
-           WHERE i.composicao_id=? ORDER BY i.ordem""",
-        (comp["ref_id"], comp["ref_id"], comp["id"]),
-    ).fetchall()
 
 
 def _grupos(ref, itens):
@@ -102,15 +91,6 @@ def _grupos(ref, itens):
             nome = "Composições auxiliares" if it["tipo_item"] == "COMPOSICAO" else "Insumos"
         grupos.setdefault(nome, []).append(it)
     return grupos
-
-
-def _usado_em(con, ref_id, codigo):
-    return con.execute(
-        """SELECT p.id, p.codigo, p.descricao, p.unidade, p.custo, i.coeficiente
-           FROM comp_item i JOIN composicao p ON p.id = i.composicao_id
-           WHERE p.ref_id=? AND i.codigo=? ORDER BY p.codigo LIMIT 300""",
-        (ref_id, codigo),
-    ).fetchall()
 
 
 def _obter(con, tabela, id_):
@@ -158,11 +138,11 @@ def _cadernos(con, comp):
 @app.get("/c/{comp_id}", response_class=HTMLResponse)
 def composicao(request: Request, comp_id: int, con=Depends(get_con)):
     comp, ref = _obter(con, "composicao", comp_id)
-    itens = _itens(con, comp)
+    itens = refs.itens(con, comp, ref)
     modo_caderno, cadernos = _cadernos(con, comp) if ref["base"] == "SINAPI" else (None, [])
     return templates.TemplateResponse(request, "composicao.html", dict(
         c=comp, ref=ref, extra=json.loads(comp["extra"]) if comp["extra"] else {},
-        grupos=_grupos(ref, itens), usado_em=_usado_em(con, ref["id"], comp["codigo"]),
+        grupos=_grupos(ref, itens), usado_em=refs.usado_em(con, ref, comp["codigo"], "COMPOSICAO"),
         favorito=_visitado(con, ref["base"], comp["codigo"], "C", comp["descricao"]),
         cadernos=cadernos, modo_caderno=modo_caderno))
 
@@ -171,22 +151,15 @@ def composicao(request: Request, comp_id: int, con=Depends(get_con)):
 def composicao_itens(request: Request, comp_id: int, nivel: int = 1, con=Depends(get_con)):
     comp, ref = _obter(con, "composicao", comp_id)
     return templates.TemplateResponse(request, "_itens.html", dict(
-        c=comp, ref=ref, grupos=_grupos(ref, _itens(con, comp)), nivel=nivel))
+        c=comp, ref=ref, grupos=_grupos(ref, refs.itens(con, comp, ref)), nivel=nivel))
 
 
 @app.get("/i/{insumo_id}", response_class=HTMLResponse)
 def insumo(request: Request, insumo_id: int, con=Depends(get_con)):
     ins, ref = _obter(con, "insumo", insumo_id)
-    familia = con.execute(
-        """SELECT f.*, n.id AS insumo_id, n.preco FROM familia_insumo f
-           LEFT JOIN insumo n ON n.ref_id=f.ref_id AND n.codigo=f.representado
-           WHERE f.ref_id=? AND f.representativo = (
-               SELECT representativo FROM familia_insumo WHERE ref_id=? AND representado=? LIMIT 1)
-           ORDER BY f.categoria DESC, f.representado""",
-        (ref["id"], ref["id"], ins["codigo"]),
-    ).fetchall()
+    familia = refs.familia(con, ref, ins["codigo"])
     return templates.TemplateResponse(request, "insumo.html", dict(
-        i=ins, ref=ref, familia=familia, usado_em=_usado_em(con, ref["id"], ins["codigo"]),
+        i=ins, ref=ref, familia=familia, usado_em=refs.usado_em(con, ref, ins["codigo"], "INSUMO"),
         favorito=_visitado(con, ref["base"], ins["codigo"], "I", ins["descricao"])))
 
 
@@ -200,18 +173,42 @@ def ir(ref_id: int, codigo: str, con=Depends(get_con)):
     raise HTTPException(404, "Código não encontrado")
 
 
+def _pagina_item(con, base, codigo, ref):
+    for tabela, rota in (("composicao", "c"), ("insumo", "i")):
+        row = con.execute(f"SELECT id FROM {tabela} WHERE ref_id=? AND codigo=?", (ref["id"], codigo)).fetchone() if ref else None
+        if row:
+            return f"{PREFIXO}/{rota}/{row['id']}"
+    return None
+
+
+@app.get("/trocar/{codigo}")
+def trocar(codigo: str, ref: str, de: int, con=Depends(get_con)):
+    """Mesmo código SINAPI em outro mês/estado (seletor da página do item). Se não existe lá, volta avisando."""
+    destino = _pagina_item(con, "SINAPI", codigo, refs.por_chave(con, ref))
+    if destino:
+        return RedirectResponse(destino)
+    volta = _pagina_item(con, "SINAPI", codigo, con.execute("SELECT * FROM referencia WHERE id=?", (de,)).fetchone())
+    if not volta:
+        raise HTTPException(404, "Código não encontrado")
+    return RedirectResponse(volta + "?ausente=1")
+
+
 @app.get("/abrir/{base}/{codigo}")
-def abrir(base: str, codigo: str, con=Depends(get_con)):
-    """Abre base+código na referência mais recente que o contém (favoritos, recentes, cesta)."""
+def abrir(request: Request, base: str, codigo: str, cesta: int | None = None, ref: str = "", con=Depends(get_con)):
+    """Abre base+código na data-base do orçamento (`cesta` ou o ativo) ou na referência padrão. Se o código não
+    existe nela, mostra o de outro mês (a página informa qual referência está sendo exibida)."""
     if base.upper() == proprias.BASE:
         c = proprias.obter(con, codigo=codigo)
         if c:
             return RedirectResponse(f"{PREFIXO}/propria/{c['id']}")
         raise HTTPException(404, "Composição própria não encontrada")
-    for tabela, rota in (("composicao", "c"), ("insumo", "i")):
-        row = con.execute(
-            f"""SELECT t.id FROM {tabela} t JOIN referencia r ON r.id=t.ref_id
-                WHERE r.base=? AND t.codigo=? ORDER BY r.mes_ano DESC LIMIT 1""", (base, codigo)).fetchone()
-        if row:
-            return RedirectResponse(f"{PREFIXO}/{rota}/{row['id']}")
+    c = (con.execute("SELECT * FROM cesta WHERE id=?", (cesta,)).fetchone() if cesta
+         else obter_cesta_ativa(con, request, criar=False, palpite=False))
+    atual = refs.contexto(con, c, ref).get(base)
+    outras = con.execute("SELECT * FROM referencia WHERE base=? ORDER BY uf=? DESC, mes_ano DESC, desonerado",
+                         (base, atual["uf"] if atual else "MG")).fetchall()
+    for k, r in enumerate([atual, *outras]):
+        destino = _pagina_item(con, base, codigo, r)
+        if destino:
+            return RedirectResponse(destino + ("?outra=1" if k else ""))
     raise HTTPException(404, "Código não encontrado nas referências importadas")

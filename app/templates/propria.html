@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}{{ comp.codigo }} · Composição própria{% endblock %}
 {% block conteudo %}
 <div class="cesta-topo"><a href="{{ B }}/proprias" class="voltar">← Composições próprias</a></div>
 
-<article class="cartao" id="propria" data-id="{{ comp.id }}">
+<article class="cartao" id="propria" data-id="{{ comp.id }}" data-ref="{{ chave_ref(ref_sinapi) }}">
   <div class="cesta-cab">
     <span class="tag tag-propria">{{ comp.codigo }}</span>
     <input class="cesta-nome" name="descricao" value="{{ comp.descricao }}" aria-label="Descrição" data-salvar="{{ B }}/propria/{{ comp.id }}/editar">
@@ -17,6 +18,11 @@
     </label>
   </div>
 
+  <form class="ref-linha" action="{{ B }}/propria/{{ comp.id }}" method="get" data-auto>
+    <span>Custo calculado com o SINAPI</span> {{ sel.seletor(ref_sinapi) }}
+    <small>Num orçamento, vale a data-base dele.</small>
+  </form>
+
   {% if itens %}
   <table class="itens cesta-itens">
     <thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Coeficiente</th><th class="n">Preço unit.</th><th class="n">Total</th><th></th></tr></thead>
@@ -24,8 +30,8 @@
     {% for it in itens %}
       <tr data-item="{{ it.id }}" data-preco="{{ it.preco if it.preco is not none else '' }}">
         <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span>
-          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}">{{ it.codigo }}</a></td>
-        <td class="desc">{{ it.descricao }}{% if it.referencia %}<small class="det">{{ it.referencia }}</small>{% else %}<small class="det alerta">⚠ não encontrado nas referências importadas</small>{% endif %}</td>
+          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?ref={{ chave_ref(ref_sinapi) }}">{{ it.codigo }}</a></td>
+        <td class="desc">{{ it.descricao }}{% if not it.existe %}<small class="det alerta">⚠ não existe nesta referência</small>{% elif it.preco is none %}<small class="det alerta">⚠ sem preço nesta referência</small>{% else %}<small class="det">{{ it.referencia }}{% if it.preco_sp %} · sem preço em {{ ref_sinapi.uf }}, usado o de São Paulo{% endif %}</small>{% endif %}</td>
         <td class="un" data-label="Un">{{ it.unidade }}</td>
         <td class="n" data-label="Coef."><input class="num" name="coeficiente" inputmode="decimal" value="{{ it.coeficiente|coef }}" data-coef="{{ B }}/propria/item/{{ it.id }}"></td>
         <td class="n" data-label="Preço unit.">{{ ('R$ ' ~ it.preco|num) if it.preco is not none else '—' }}</td>

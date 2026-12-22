@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block title %}Orçamentos · Consulta Referências{% endblock %}
 {% block conteudo %}
 <div class="orc-topo">
@@ -10,6 +11,7 @@
       <label>Nome <input name="nome" placeholder="Ex.: Reforma E.M. Emília Rios" autofocus></label>
       <label>Nº da ordem de serviço <input name="os" placeholder="Opcional"></label>
       <label>BDI (%) <input name="bdi" inputmode="decimal" placeholder="0"></label>
+      {% if ref_padrao %}<div class="orc-ref">Data-base SINAPI {{ sel.seletor(ref_padrao) }}</div>{% endif %}
       <button class="btn primario">Criar e abrir</button>
     </form>
   </details>
@@ -24,7 +26,7 @@
       {% if o.id == ativa_id %}<span class="tag tag-ativo" title="Os itens adicionados pela pesquisa vão para este orçamento">✓ Orçamento ativo</span>{% endif %}
       <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>
       {% if o.os %}<small>OS {{ o.os }}</small>{% endif %}
-      <small>{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · atualizado {{ o.atualizado_em|datahora }}</small>
+      <small>{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · {{ o.data_base|ref if o.data_base else "data-base não importada" }} · atualizado {{ o.atualizado_em|datahora }}</small>
     </div>
     <div class="orc-total"><small>Total com BDI</small><b>R$ {{ o.total_com|num }}</b></div>
     <div class="orc-acoes">

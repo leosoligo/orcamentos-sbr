@@ -1,12 +1,13 @@
 """Composições próprias: montadas pelo usuário com insumos/composições SINAPI e SETOP e coeficientes.
 
-O custo é sempre calculado com a referência mais recente de cada item (base + código). Ao entrar num
+O custo é calculado na referência do contexto (padrão, ou a data-base do orçamento). Ao entrar num
 orçamento, o preço e a analítica são congelados no item (cesta_item.preco / cesta_item.extra).
 Compartilhado pelo site (app/usuario.py) e pelo servidor MCP.
 """
 import json
 import unicodedata
 
+from app import refs as referencias
 from app.web import fmt_ref
 
 BASE = "PROPRIA"
@@ -54,16 +55,20 @@ def obter(con, comp_id=None, codigo=None):
     return con.execute("SELECT * FROM comp_propria WHERE id=?", (comp_id,)).fetchone()
 
 
-def resumo(con, comp_id):
-    """Composição com itens precificados pela referência mais recente.
-    Retorna dict(comp, itens, custo, faltando, refs) ou None."""
+def precificar(con, linhas, ctx):
+    """Preço dos itens (base, codigo, coeficiente) no contexto. Insumo SINAPI sem preço no estado usa o de São Paulo,
+    como faz o próprio SINAPI, e fica sinalizado (preco_sp). Retorna (itens, custo, faltando, textos das referências)."""
     from app import orcamento  # evita import circular
-    comp = obter(con, comp_id)
-    if not comp:
-        return None
     itens, custo, faltando, refs = [], 0.0, 0, set()
-    for it in con.execute("SELECT * FROM comp_propria_item WHERE comp_id=? ORDER BY ordem, id", (comp_id,)):
-        _, row = orcamento.localizar(con, it["base"], it["codigo"])
+    sp = referencias.ref_sp(con, ctx["SINAPI"])
+    for it in linhas:
+        it = dict(it)
+        tipo, row = orcamento.localizar(con, it["base"], it["codigo"], ctx, it.get("tipo"))
+        existe, preco_sp = bool(row), False
+        if row and row["preco_ref"] is None and tipo == "I" and it["base"] == "SINAPI" and sp:
+            _, do_sp = orcamento.localizar(con, "SINAPI", it["codigo"], {"SINAPI": sp}, "I")
+            if do_sp["preco_ref"] is not None:
+                row, preco_sp = do_sp, True
         preco = row["preco_ref"] if row else None
         total = it["coeficiente"] * preco if preco is not None else None  # sem arredondar: só o custo final é arredondado
         if total is None:
@@ -71,8 +76,20 @@ def resumo(con, comp_id):
         else:
             custo += total
             refs.add(fmt_ref(row))
-        itens.append(dict(it, preco=preco, total=total, referencia=fmt_ref(row) if row else None))
-    return dict(comp=dict(comp), itens=itens, custo=round(custo + 1e-9, 2), faltando=faltando, refs=sorted(refs))
+        itens.append(dict(it, tipo=tipo or it.get("tipo"), preco=preco, total=total, existe=existe, preco_sp=preco_sp,
+                          referencia=fmt_ref(row) if row else None))
+    return itens, round(custo + 1e-9, 2), faltando, sorted(refs)
+
+
+def resumo(con, comp_id, ctx=None):
+    """Composição com itens precificados no contexto (ou no padrão).
+    Retorna dict(comp, itens, custo, faltando, refs) ou None."""
+    comp = obter(con, comp_id)
+    if not comp:
+        return None
+    linhas = con.execute("SELECT * FROM comp_propria_item WHERE comp_id=? ORDER BY ordem, id", (comp_id,)).fetchall()
+    itens, custo, faltando, refs = precificar(con, linhas, ctx or referencias.contexto(con))
+    return dict(comp=dict(comp), itens=itens, custo=custo, faltando=faltando, refs=refs)
 
 
 def listar(con):
@@ -83,7 +100,7 @@ def listar(con):
     return saida
 
 
-def buscar(con, q, limite=20):
+def buscar(con, q, limite=20, ctx=None):
     """Próprias cujo código/descrição contém todas as palavras de q (sem acento, qualquer ordem)."""
     palavras = _sem_acento(q).split()
     if not palavras:
@@ -95,20 +112,21 @@ def buscar(con, q, limite=20):
             achadas.append(c["id"])
     out = []
     for cid in achadas[:limite]:
-        r = resumo(con, cid)
+        r = resumo(con, cid, ctx)
         out.append(dict(r["comp"], custo=r["custo"], faltando=r["faltando"]))
     return out
 
 
-def adicionar_item(con, comp_id, base, codigo, coeficiente=1.0):
+def adicionar_item(con, comp_id, base, codigo, coeficiente=1.0, ctx=None):
     """Inclui insumo/composição SINAPI ou SETOP. Retorna (item_id, None) ou (None, erro)."""
     from app import orcamento
     base = (base or "").strip().upper()
     if base not in ("SINAPI", "SETOP"):
         return None, f"{base} {codigo}: só itens SINAPI ou SETOP podem compor uma composição própria"
-    tipo, row = orcamento.localizar(con, base, codigo)
+    ctx = ctx or referencias.contexto(con)
+    tipo, row = orcamento.localizar(con, base, codigo, ctx)
     if not tipo:
-        return None, f"{base} {codigo}: não encontrado nas referências importadas"
+        return None, f"{base} {codigo}: não existe em {fmt_ref(ctx[base]) if ctx[base] else base}"
     ordem = con.execute("SELECT coalesce(max(ordem),0)+1 FROM comp_propria_item WHERE comp_id=?", (comp_id,)).fetchone()[0]
     cur = con.execute(
         """INSERT INTO comp_propria_item (comp_id, ordem, base, tipo, codigo, descricao, unidade, coeficiente)
@@ -118,14 +136,14 @@ def adicionar_item(con, comp_id, base, codigo, coeficiente=1.0):
     return cur.lastrowid, None
 
 
-def criar(con, descricao, unidade="UN", obs="", itens=()):
+def criar(con, descricao, unidade="UN", obs="", itens=(), ctx=None):
     """itens: [(base, codigo, coeficiente), ...]. Retorna (id, codigo, erros)."""
     codigo = proximo_codigo(con)
     cur = con.execute("INSERT INTO comp_propria (codigo, descricao, unidade, obs) VALUES (?,?,?,?)",
                       (codigo, descricao.strip().upper(), (unidade or "UN").strip().upper(), (obs or "").strip()))
     erros = []
     for base, cod, coef in itens:
-        _, erro = adicionar_item(con, cur.lastrowid, base, cod, coef)
+        _, erro = adicionar_item(con, cur.lastrowid, base, cod, coef, ctx)
         if erro:
             erros.append(erro)
     return cur.lastrowid, codigo, erros
@@ -141,11 +159,11 @@ def editar(con, comp_id, descricao=None, unidade=None, obs=None):
     _tocar(con, comp_id)
 
 
-def substituir_itens(con, comp_id, itens):
+def substituir_itens(con, comp_id, itens, ctx=None):
     con.execute("DELETE FROM comp_propria_item WHERE comp_id=?", (comp_id,))
     erros = []
     for base, cod, coef in itens:
-        _, erro = adicionar_item(con, comp_id, base, cod, coef)
+        _, erro = adicionar_item(con, comp_id, base, cod, coef, ctx)
         if erro:
             erros.append(erro)
     _tocar(con, comp_id)
@@ -161,14 +179,14 @@ def duplicar(con, comp_id):
     return novo
 
 
-def para_orcamento(con, codigo):
+def para_orcamento(con, codigo, ctx):
     """Linha no formato de orcamento.localizar, com preço e analítica congelados para o orçamento."""
     c = obter(con, codigo=codigo)
     if not c:
         return None
-    r = resumo(con, c["id"])
+    r = resumo(con, c["id"], ctx)
     extra = dict(propria=True, custo=r["custo"], refs=r["refs"], arredonda="total", itens=[
-        dict(base=i["base"], codigo=i["codigo"], descricao=i["descricao"], unidade=i["unidade"],
+        dict(base=i["base"], tipo=i["tipo"], codigo=i["codigo"], descricao=i["descricao"], unidade=i["unidade"],
              coeficiente=i["coeficiente"], preco=i["preco"], total=i["total"]) for i in r["itens"]])
     return dict(base=BASE, codigo=c["codigo"], descricao=c["descricao"], unidade=c["unidade"],
                 preco_ref=r["custo"] if r["itens"] and not r["faltando"] else None,
@@ -193,12 +211,13 @@ def copiar_oficial(con, composicao_id):
     SETOP: coeficientes de equipamento e mão de obra viram "por unidade" (÷ produção da equipe), com a hora
     improdutiva do equipamento e o FIC/FIT embutidos no coeficiente, para o custo bater com o oficial.
     Retorna (id, None) ou (None, erro)."""
-    c = con.execute("""SELECT c.*, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado
+    c = con.execute("""SELECT c.*, r.base, r.uf, r.regiao, r.mes_ano, r.desonerado, r.catalogo_id
                        FROM composicao c JOIN referencia r ON r.id=c.ref_id WHERE c.id=?""", (composicao_id,)).fetchone()
     if not c:
         return None, "Composição não encontrada"
     ex = json.loads(c["extra"]) if c["extra"] else {}
-    itens = con.execute("SELECT * FROM comp_item WHERE composicao_id=? ORDER BY ordem", (composicao_id,)).fetchall()
+    itens = con.execute("""SELECT * FROM comp_item WHERE composicao_id=(SELECT id FROM composicao WHERE ref_id=? AND codigo=?)
+                           ORDER BY ordem""", (c["catalogo_id"], c["codigo"])).fetchall()
     por_hora = c["base"] == "SETOP" and any(_grupo(i["grupo"]) in _POR_HORA for i in itens)
     if por_hora and not c["producao"]:
         if ex.get("producao_formula"):

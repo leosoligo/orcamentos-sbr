@@ -312,3 +312,45 @@ Sem mudança no banco. Arquivos: `base.html`, `_ativo.html` (vira o painel), `or
 1. **Um nível de macroitem basta** (1 › 1.1), ou precisa de submacroitem (1 › 1.1 › 1.1.1)? Recomendo um nível agora; o
    banco já fica preparado para um segundo nível.
 2. Ao incluir pela busca do orçamento, **quantidade 1 com o cursor no campo** (recomendado) ou perguntar a quantidade antes?
+
+
+## 14. Fase 10 — SINAPI 11/2026 e data-base por orçamento (proposta, aguardando aprovação)
+
+### 14.1 O que mudou no modelo das planilhas
+| | 01/2024 | 11/2026 |
+|---|---|---|
+| Arquivos | um conjunto por UF (Insumos, Sintético, Analítico) | um só `SINAPI_Referência`, com as 27 UFs em colunas |
+| Desoneração | no nome do arquivo | em abas: `ISD`/`CSD` (sem), `ICD`/`CCD` (com), `ISE`/`CSE` (sem encargos) |
+| Código na aba de custos | valor comum | fórmula `HYPERLINK`, cujo valor salvo é **0** (tem de ser lido do texto da fórmula) |
+| Analítico | com preço e custo de cada item | só coeficientes; o preço vem das abas de insumos e de custos |
+| Composição sem custo | ausente | presente com custo **0** e situação "SEM CUSTO" (2.206) |
+| Classe | classe / tipo / agrupador | só "Grupo" |
+| Insumo sem preço na UF | — | em branco; o custo oficial usa o preço de SP (coluna `%AS`) |
+
+O importador atual não reconhece a pasta nova, então nada foi importado errado.
+
+### 14.2 Leitura de teste (MG, sem desoneração, sem gravar)
+- 5.038 insumos (506 sem preço em MG) e 10.757 composições (8.549 com custo maior que zero), 57.401 itens.
+- Recalculando pelos itens (truncando cada linha em 2 casas, regra da própria planilha; preço de SP onde falta o de MG):
+  **8.545 de 8.549 iguais ao centavo**, 4 a até 1 centavo.
+- Em relação a 01/2024: 571 composições e 282 insumos saíram; 3.765 e 410 são novos; nenhuma unidade mudou.
+
+### 14.3 Risco: a referência "mais recente" vira a padrão
+Hoje a busca, o "+", as composições próprias e o MCP usam a referência mais recente. Só importar faria tudo passar a
+11/2026: itens já lançados não mudam (preço congelado), mas os novos entrariam com preço de 2026 nos orçamentos da
+licitação 01/2024. Ex.: 88489 de 11,82 para 14,62; 94990 de 779,14 para 938,46.
+
+### 14.4 Proposta
+1. **Importador novo** (`importers/sinapi_nacional.py`): UF e desoneração à escolha; código lido da fórmula; custo 0 "SEM CUSTO"
+   gravado como sem preço (nunca R$ 0,00); preço de item vindo de SP sinalizado; soma conferida ao final. O antigo fica para 2024.
+2. **Data-base por orçamento** (coluna nova em `cesta`): os orçamentos atuais ficam em SINAPI 01/2024. Incluir pelo site ou MCP
+   usa a data-base do orçamento; código inexistente nela dá aviso, nunca troca de mês em silêncio.
+3. **Referência padrão** marcada na tela Importar (usada na busca sem orçamento e em orçamentos novos): continua 01/2024.
+   A 11/2026 fica disponível no filtro de referência.
+4. **Composições próprias** calculadas na data-base do orçamento ao entrar nele; fora de orçamento, na referência padrão.
+5. SETOP continua só em 01/2024; o orçamento avisa quando misturar meses diferentes.
+6. Backup do banco, teste em cópia, só depois o banco real. Orçamentos e composições próprias conferidos antes e depois.
+
+### 14.5 Perguntas
+1. **UF:** MG (recomendado, igual à base atual) ou RR? Em RR, 2.154 insumos não têm preço local.
+2. **Padrão:** manter 01/2024 (recomendado) ou passar a 11/2026?

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ref.html" as sel with context %}
 {% block conteudo %}
 <form id="busca" class="busca" action="{{ B }}/pesquisa" method="get" autocomplete="off">
   <div class="campo-busca">
@@ -18,17 +19,10 @@
       <label class="chip"><input type="radio" name="tipo" value="{{ v }}" {% if tipo == v %}checked{% endif %}><span>{{ rotulo }}</span></label>
       {% endfor %}
     </div>
-    <details class="mais-filtros" {% if classe or unidade or ref %}open{% endif %}>
+    {% if ref_sinapi or ref_padrao %}<div class="ref-linha"><span>Preços SINAPI</span> {{ sel.seletor(ref_sinapi, ref_padrao) }}</div>{% endif %}
+    <details class="mais-filtros" {% if classe or unidade %}open{% endif %}>
       <summary>Mais filtros</summary>
       <div class="grade-filtros">
-        <label>Referência
-          <select name="ref">
-            <option value="">Mais recentes</option>
-            {% for r in referencias %}
-            <option value="{{ r.id }}" {% if ref == r.id|string %}selected{% endif %}>{{ r|ref }}</option>
-            {% endfor %}
-          </select>
-        </label>
         <label>Classe / capítulo
           <select name="classe">
             <option value="">Todas</option>

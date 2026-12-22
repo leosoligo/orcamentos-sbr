@@ -133,6 +133,9 @@ CREATE TABLE IF NOT EXISTS recente (
     PRIMARY KEY (base, codigo)
 );
 
+-- Preferências do app (ex.: ref_SINAPI = referência padrão).
+CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+
 -- Cadernos técnicos SINAPI: página onde cada composição aparece.
 CREATE TABLE IF NOT EXISTS caderno_ref (
     codigo    TEXT NOT NULL,
@@ -152,7 +155,7 @@ def norm_busca(s):
 
 def connect(path: Path = DB_PATH, check_same_thread=True) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, check_same_thread=check_same_thread)
+    con = sqlite3.connect(path, check_same_thread=check_same_thread, timeout=60)  # espera uma importação terminar
     con.row_factory = sqlite3.Row
     con.create_function("norm_busca", 1, norm_busca, deterministic=True)
     con.execute("PRAGMA foreign_keys = ON")
@@ -172,6 +175,26 @@ def init_db(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE cesta_item ADD COLUMN extra TEXT")  # analítica congelada (composição própria)
     if "nivel" not in {r["name"] for r in con.execute("PRAGMA table_info(cesta_item)")}:
         con.execute("ALTER TABLE cesta_item ADD COLUMN nivel TEXT NOT NULL DEFAULT 'item'")  # item | titulo (macroitem)
+    # catálogo compartilhado (SINAPI nacional) e data-base de cada orçamento
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(referencia)")}
+    if "catalogo_id" not in cols:
+        con.execute("ALTER TABLE referencia ADD COLUMN catalogo_id INTEGER")  # quem guarda itens, busca e famílias
+        con.execute("UPDATE referencia SET catalogo_id=id")
+        con.execute("CREATE INDEX IF NOT EXISTS ix_referencia_cat ON referencia(catalogo_id)")
+    if "nacional" not in cols:
+        con.execute("ALTER TABLE referencia ADD COLUMN nacional INTEGER NOT NULL DEFAULT 0")
+    if "coef_uf" not in {r["name"] for r in con.execute("PRAGMA table_info(familia_insumo)")}:
+        con.execute("ALTER TABLE familia_insumo ADD COLUMN coef_uf TEXT")  # JSON {UF: coef} quando varia por estado
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cesta)")}
+    for col in ("ref_sinapi", "ref_setop"):
+        if col not in cols:
+            con.execute(f"ALTER TABLE cesta ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    from app import refs
+    for base in refs.BASES:  # fixa a referência padrão e a data-base antes que outra importação chegue
+        ref = refs.padrao(con, base)
+        if ref:
+            con.execute("INSERT OR IGNORE INTO config (chave, valor) VALUES (?,?)", ("ref_" + base, refs.chave(ref)))
+            con.execute(f"UPDATE cesta SET ref_{base.lower()}=? WHERE ref_{base.lower()}=''", (refs.chave(ref),))
     from app.proprias import DDL  # import tardio: evita ciclo db -> web -> db
     con.executescript(DDL)
     con.commit()
@@ -184,12 +207,13 @@ def nova_referencia(con, base, uf, regiao, mes_ano, desonerado, info=None) -> in
         (base, uf, regiao, mes_ano, int(desonerado)),
     ).fetchone()
     if old:
-        con.execute("DELETE FROM busca WHERE ref_id=?", (old["id"],))
-        con.execute("DELETE FROM referencia WHERE id=?", (old["id"],))
+        from app import refs
+        refs.excluir(con, old["id"])
     cur = con.execute(
         "INSERT INTO referencia (base, uf, regiao, mes_ano, desonerado, info) VALUES (?,?,?,?,?,?)",
         (base, uf, regiao, mes_ano, int(desonerado), info),
     )
+    con.execute("UPDATE referencia SET catalogo_id=id WHERE id=?", (cur.lastrowid,))
     return cur.lastrowid
 
 
