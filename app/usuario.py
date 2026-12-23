@@ -7,14 +7,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 from app import db, orcamento, proprias, refs
-from app.web import PREFIXO, SOURCE_DIR, fmt_ref, get_con, obter_cesta_ativa, templates
+from app.web import PREFIXO, SOURCE_DIR, fmt_ref, get_con, templates
 from importers import cadernos as imp_cadernos
 from importers import setop as imp_setop
 from importers import sinapi as imp_sinapi
 from importers import sinapi_nacional as imp_nacional
 
 router = APIRouter()
-COOKIE_ANO = 60 * 60 * 24 * 365
 
 
 def _item_cadastro(con, tipo, item_id):
@@ -44,73 +43,73 @@ def _linha_na_data_base(con, cesta, tipo, item_id):
     return t, it
 
 
-def _incluido(con, cesta_id, item_id, it):
-    return dict(_resumo_ativo(con, cesta_id), item_id=item_id, sem_preco=it["preco_ref"] is None,
-                referencia=it["referencia"] if it["base"] == proprias.BASE else fmt_ref(it))
-
-
-def _com_cookie(resp, cesta_id):
-    resp.set_cookie("cesta_id", str(cesta_id), max_age=COOKIE_ANO, samesite="lax")
-    return resp
-
-
-# ================================================================ cesta
-@router.post("/cesta/adicionar")
-def cesta_adicionar(request: Request, tipo: str = Form(...), item_id: int = Form(...),
-                    cesta_id: int | None = Form(None), con=Depends(get_con)):
-    if cesta_id:
-        request.cookies["cesta_id"] = str(cesta_id)
-    cesta = obter_cesta_ativa(con, request, palpite=False)
-    if not cesta:  # nenhum orçamento escolhido neste dispositivo: o navegador abre o seletor
-        return JSONResponse({"escolher": True}, status_code=409)
-    tipo, it = _linha_na_data_base(con, cesta, tipo, item_id)
-    with con:
-        novo = orcamento.adicionar(con, cesta["id"], tipo, it)
-    return _com_cookie(JSONResponse(_incluido(con, cesta["id"], novo, it)), cesta["id"])
-
-
-def _resumo_ativo(con, cesta_id):
-    c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
-    itens = con.execute("SELECT preco, quantidade FROM cesta_item WHERE cesta_id=? AND nivel='item'", (cesta_id,)).fetchall()
-    return dict(id=cesta_id, nome=c["nome"], os=c["os"], n=len(itens), total=orcamento.totais(c["bdi"], itens)[2])
-
-
-@router.get("/cesta/resumo")
-def cesta_resumo(request: Request, con=Depends(get_con)):
-    """Lista para o seletor do topo (orçamento ativo + recentes)."""
-    ativo = obter_cesta_ativa(con, request, criar=False, palpite=False)
-    return JSONResponse(dict(ativo_id=ativo["id"] if ativo else None, lista=[
-        dict(id=o["id"], nome=o["nome"], os=o["os"], n=o["n"], total=o["total_com"], status=o["status"])
-        for o in orcamento.listar(con)]))
-
-
+# ================================================================ orçamentos
 @router.get("/", response_class=HTMLResponse)
 def lista_orcamentos(request: Request, con=Depends(get_con)):
-    ativa = obter_cesta_ativa(con, request, criar=False, palpite=False)
+    """Orçamentos em grupos por categoria; os sem categoria ficam por último."""
+    cats = orcamento.categorias(con)
+    grupos = {c["id"]: dict(id=c["id"], nome=c["nome"], lista=[]) for c in cats}
+    grupos[None] = dict(id=None, nome="Sem categoria", lista=[])
+    for o in orcamento.listar(con):
+        grupos[o["categoria_id"]]["lista"].append(dict(o, data_base=refs.por_chave(con, o["ref_sinapi"])))
+    if cats and not grupos[None]["lista"]:
+        del grupos[None]
+    for g in grupos.values():
+        g["total"] = round(sum(o["total_com"] for o in g["lista"]), 2)
     return templates.TemplateResponse(request, "orcamentos.html", dict(
-        orcamentos=[dict(o, data_base=refs.por_chave(con, o["ref_sinapi"])) for o in orcamento.listar(con)],
-        ref_padrao=refs.padrao(con, "SINAPI"), ativa_id=ativa["id"] if ativa else None))
+        grupos=list(grupos.values()), categorias=cats, vazio=not any(g["lista"] for g in grupos.values()),
+        ref_padrao=refs.padrao(con, "SINAPI")))
 
 
 @router.get("/cesta")
 def cesta_antiga(id: int | None = None):
-    return RedirectResponse(f"{PREFIXO}/orcamento?id={id}" if id else PREFIXO + "/orcamento", status_code=303)
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={id}" if id else PREFIXO + "/", status_code=303)
 
 
 @router.get("/orcamento", response_class=HTMLResponse)
 def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
-    cesta = None
-    if id:
-        cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone()
-    cesta = dict(cesta) if cesta else obter_cesta_ativa(con, request)
-    itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta["id"],)).fetchall()
-    linhas, sem, com = orcamento.estruturar(cesta["bdi"], itens)
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone() if id else None
+    if not cesta:
+        return RedirectResponse(PREFIXO + "/", status_code=303)
+    itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (id,)).fetchall()
+    linhas, _, _ = orcamento.estruturar(cesta["bdi"], itens)
     titulos = [l for l in linhas if l.get("nivel") == "titulo"]
-    resp = templates.TemplateResponse(request, "cesta.html", dict(cesta=cesta, itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
-                                                                  status_lista=orcamento.STATUS))
-    return _com_cookie(resp, cesta["id"])
+    return templates.TemplateResponse(request, "cesta.html", dict(
+        cesta=dict(cesta), itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
+        categorias=orcamento.categorias(con), status_lista=orcamento.STATUS))
 
 
+# ================================================================ categorias
+@router.post("/categoria/nova")
+def categoria_nova(nome: str = Form(""), con=Depends(get_con)):
+    try:
+        with con:
+            cid = orcamento.criar_categoria(con, nome)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return JSONResponse({"id": cid, "nome": con.execute("SELECT nome FROM categoria WHERE id=?", (cid,)).fetchone()["nome"]})
+
+
+@router.post("/categoria/{cat_id}/renomear")
+def categoria_renomear(cat_id: int, nome: str = Form(""), con=Depends(get_con)):
+    try:
+        with con:
+            orcamento.renomear_categoria(con, cat_id, nome)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return JSONResponse({"ok": True})
+
+
+@router.post("/categoria/{cat_id}/excluir")
+def categoria_excluir(cat_id: int, con=Depends(get_con)):
+    """Os orçamentos dela ficam sem categoria; nenhum é apagado."""
+    with con:
+        con.execute("UPDATE cesta SET categoria_id=NULL WHERE categoria_id=?", (cat_id,))
+        con.execute("DELETE FROM categoria WHERE id=?", (cat_id,))
+    return JSONResponse({"ok": True})
+
+
+# ================================================================ orçamento
 @router.get("/orcamento/comparar", response_class=HTMLResponse)
 def orcamento_comparar(request: Request, id: int, ref: str = "", con=Depends(get_con)):
     """Preços do orçamento hoje x em outro mês/estado do SINAPI (só leitura)."""
@@ -140,18 +139,23 @@ def cesta_referencia(cesta_id: int, ref: str = Form(...), modo: str = Form(...),
             orcamento.mudar_referencia(con, destino, ref, atualizar=modo != "proximos")
     except KeyError:
         raise HTTPException(404, "Orçamento ou referência não encontrados")
-    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={destino}", status_code=303), destino)
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={destino}", status_code=303)
 
 
 @router.post("/cesta/nova")
-def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), ref: str = Form(""), como_json: str = Form("", alias="json"),
-               con=Depends(get_con)):
+def cesta_nova(nome: str = Form(""), os: str = Form(""), bdi: str = Form(""), ref: str = Form(""),
+               categoria: str = Form(""), con=Depends(get_con)):
     n = con.execute("SELECT count(*) FROM cesta").fetchone()[0]
     with con:
-        novo = orcamento.criar(con, nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0, ref)
-    if como_json:  # criado pelo seletor do topo: fica ativo sem sair da página
-        return _com_cookie(JSONResponse(_resumo_ativo(con, novo)), novo)
-    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303), novo)
+        novo = orcamento.criar(con, nome.strip() or f"Orçamento {n + 1}", os.strip(), _num_form(bdi) or 0, ref,
+                               _categoria(con, categoria))
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303)
+
+
+def _categoria(con, valor):
+    """Id vindo do formulário; vazio ou inexistente = sem categoria."""
+    c = con.execute("SELECT id FROM categoria WHERE id=?", (int(valor),)).fetchone() if valor.isdigit() else None
+    return c["id"] if c else None
 
 
 @router.post("/cesta/{cesta_id}/duplicar")
@@ -161,22 +165,16 @@ def cesta_duplicar(cesta_id: int, con=Depends(get_con)):
             novo = orcamento.duplicar(con, cesta_id)
     except KeyError:
         raise HTTPException(404)
-    return _com_cookie(RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303), novo)
-
-
-@router.post("/cesta/{cesta_id}/ativar")
-def cesta_ativar(cesta_id: int, con=Depends(get_con)):
-    c = con.execute("""SELECT c.nome, (SELECT count(*) FROM cesta_item i WHERE i.cesta_id=c.id AND i.nivel='item') n
-                       FROM cesta c WHERE c.id=?""", (cesta_id,)).fetchone()
-    if not c:
-        raise HTTPException(404)
-    return _com_cookie(JSONResponse(_resumo_ativo(con, cesta_id)), cesta_id)
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={novo}", status_code=303)
 
 
 @router.post("/cesta/{cesta_id}/editar")
 def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), os: str = Form(None),
-                 obs: str = Form(None), status: str = Form(None), con=Depends(get_con)):
+                 obs: str = Form(None), status: str = Form(None), categoria: str = Form(None), con=Depends(get_con)):
     with con:
+        if categoria is not None:  # organizar não conta como alteração do orçamento
+            con.execute("UPDATE cesta SET categoria_id=? WHERE id=?", (_categoria(con, categoria), cesta_id))
+            return JSONResponse({"ok": True})
         if nome is not None and nome.strip():
             con.execute("UPDATE cesta SET nome=? WHERE id=?", (nome.strip(), cesta_id))
         if os is not None:
@@ -195,9 +193,7 @@ def cesta_editar(cesta_id: int, nome: str = Form(None), bdi: str = Form(None), o
 def cesta_excluir(cesta_id: int, con=Depends(get_con)):
     with con:
         con.execute("DELETE FROM cesta WHERE id=?", (cesta_id,))
-    resp = RedirectResponse(PREFIXO + "/", status_code=303)
-    resp.delete_cookie("cesta_id")
-    return resp
+    return RedirectResponse(PREFIXO + "/", status_code=303)
 
 
 @router.post("/cesta/{cesta_id}/incluir")
@@ -210,7 +206,28 @@ def cesta_incluir(cesta_id: int, tipo: str = Form(...), item_id: int = Form(...)
     tipo, it = _linha_na_data_base(con, cesta, tipo, item_id)
     with con:
         novo = orcamento.adicionar(con, cesta_id, tipo, it, titulo_id=titulo_id)
-    return JSONResponse(_incluido(con, cesta_id, novo, it))
+    return JSONResponse(dict(item_id=novo, sem_preco=it["preco_ref"] is None))
+
+
+@router.post("/cesta/{cesta_id}/itens/mover")
+def cesta_itens_mover(cesta_id: int, ids: str = Form(...), titulo_id: str = Form(""), con=Depends(get_con)):
+    try:
+        with con:
+            n = orcamento.mover_para(con, cesta_id, _ids(ids), int(titulo_id) if titulo_id.isdigit() else None)
+    except KeyError:
+        raise HTTPException(404, "Macroitem não encontrado")
+    return JSONResponse({"n": n})
+
+
+@router.post("/cesta/{cesta_id}/itens/remover")
+def cesta_itens_remover(cesta_id: int, ids: str = Form(...), con=Depends(get_con)):
+    with con:
+        n = orcamento.remover_varios(con, cesta_id, _ids(ids))
+    return JSONResponse({"n": n})
+
+
+def _ids(s):
+    return [int(i) for i in s.split(",") if i.strip().isdigit()]
 
 
 @router.post("/cesta/{cesta_id}/titulo")

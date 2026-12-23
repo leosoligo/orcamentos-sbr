@@ -21,14 +21,11 @@
 {% elif not resultados and not proprias %}
 <div class="vazio"><p>Nada encontrado para <b>{{ q }}</b>.</p><p class="dica">Tente menos palavras ou remova filtros.</p></div>
 {% else %}
-<p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}{% if ref_sinapi and base not in ("SETOP", "PROPRIA") %} · preços {{ ref_sinapi|ref }}{% if cesta_ref and chave_ref(ref_sinapi) == chave_ref(ref_padrao) and modo != "orcamento" %} (data-base de “{{ cesta_ref.nome }}”){% endif %}{% endif %}</p>
-{% if cesta_ref and base not in ("SETOP", "PROPRIA") and chave_ref(ref_sinapi) != chave_ref(ref_padrao) %}
-<p class="aviso">Você está consultando outra referência. O botão <b>+</b> inclui com o preço da data-base de “{{ cesta_ref.nome }}”{% if ref_padrao %} ({{ ref_padrao|ref }}){% endif %}.</p>
-{% endif %}
+<p class="contagem">{{ total }} resultado{{ "s" if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}{% if ref_sinapi and base not in ("SETOP", "PROPRIA") %} · preços {{ ref_sinapi|ref }}{% endif %}</p>
 <ul class="lista">
   {% for p in proprias %}
   <li class="res">
-    <a href="{{ B }}/propria/{{ p.id }}" class="res-link">
+    <a href="{{ B }}/propria/{{ p.id }}" class="res-link"{% if modo == "orcamento" %} target="_blank" title="Abrir em outra aba"{% endif %}>
       <span class="res-cab">
         <span class="tag tag-propria">Própria</span>
         <span class="tag tag-tipo">Composição</span>
@@ -44,16 +41,19 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
       <span class="sr">Copiar</span>
     </button>
-    <button type="button" class="btn-icone" title="Adicionar ao orçamento" {% if modo == "orcamento" %}data-orc-add="P:{{ p.id }}"{% else %}data-cesta="P:{{ p.id }}"{% endif %}>
+    {% if modo == "orcamento" %}
+    <button type="button" class="btn-icone incluir-btn" title="Incluir neste orçamento" data-orc-add="P:{{ p.id }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="sr">Adicionar ao orçamento</span>
+      <span class="sr">Incluir neste orçamento</span>
     </button>
+    {% endif %}
   </li>
   {% endfor %}
   {% for r in resultados %}
   {% set ex = r.extra|jsonload %}
   <li class="res">
-    <a href="{{ B }}/{{ 'c' if r.tipo == 'C' else 'i' }}/{{ r.item_id }}" class="res-link">
+    {% if modo == "orcamento" and r.tipo == "C" %}<button type="button" class="btn-icone ver-itens" data-expand="{{ B }}/c/{{ r.item_id }}/itens?nivel=1" aria-expanded="false" title="Ver os itens da composição"><span aria-hidden="true">▸</span><span class="sr">Ver os itens da composição</span></button>{% endif %}
+    <a href="{{ B }}/{{ 'c' if r.tipo == 'C' else 'i' }}/{{ r.item_id }}" class="res-link"{% if modo == "orcamento" %} target="_blank" title="Abrir em outra aba"{% endif %}>
       <span class="res-cab">
         <span class="tag tag-{{ r.base|lower }}">{{ r.base }}</span>
         <span class="tag tag-tipo">{{ "Composição" if r.tipo == "C" else "Insumo" }}</span>
@@ -70,18 +70,14 @@
       <span class="sr">Copiar</span>
     </button>
     {% if modo == "orcamento" %}
-    <button type="button" class="btn-icone" title="Incluir neste orçamento" data-orc-add="{{ r.tipo }}:{{ r.item_id }}">
+    <button type="button" class="btn-icone incluir-btn" title="Incluir neste orçamento" data-orc-add="{{ r.tipo }}:{{ r.item_id }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="sr">Incluir neste orçamento</span>
     </button>
     {% elif modo == "propria" %}
     <button type="button" class="btn-icone" title="Incluir na composição própria" data-propria-add="{{ r.base }}:{{ r.codigo }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span class="sr">Incluir na composição</span>
-    </button>
-    {% else %}
-    <button type="button" class="btn-icone" title="Adicionar ao orçamento" data-cesta="{{ r.tipo }}:{{ r.item_id }}">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="sr">Adicionar ao orçamento</span>
     </button>
     {% endif %}
   </li>

@@ -1,0 +1,8 @@
+{# Escolha da categoria do orçamento, com "+ Nova categoria" no próprio campo (ver "categorias" no app.js). `salvar`: rota que grava ao mudar. #}
+{% macro seletor(categorias, atual=None, salvar=None) %}
+<select name="categoria" data-categoria aria-label="Categoria"{% if salvar %} data-cat-salvar="{{ salvar }}"{% endif %}>
+  <option value="">Sem categoria</option>
+  {% for c in categorias %}<option value="{{ c.id }}"{% if c.id == atual %} selected{% endif %}>{{ c.nome }}</option>{% endfor %}
+  <option value="nova">+ Nova categoria…</option>
+</select>
+{% endmacro %}

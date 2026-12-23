@@ -199,6 +199,23 @@ def detalhar_insumo(codigo: str, base: str = "SINAPI", referencia: Referencia = 
 
 
 # ================================================================ cestas
+def _id_categoria(con, nome, criar):
+    if not nome.strip():
+        return None
+    c = orcamento.categoria_por_nome(con, nome)
+    if c:
+        return c["id"]
+    if criar:
+        return orcamento.criar_categoria(con, nome)
+    raise ValueError(f"A categoria “{nome}” não existe. Existentes: {', '.join(x['nome'] for x in orcamento.categorias(con)) or 'nenhuma'}. "
+                     "Para criá-la, confirme com o usuário e use criar_categoria=true.")
+
+
+def _nome_categoria(con, c):
+    r = con.execute("SELECT nome FROM categoria WHERE id=?", (c["categoria_id"],)).fetchone()
+    return r["nome"] if r else None
+
+
 class ItemNovo(BaseModel):
     base: str = Field(description="SINAPI, SETOP ou PROPRIA (composição própria, código PROP-...)")
     codigo: str = Field(description="Código da composição ou do insumo")
@@ -220,14 +237,14 @@ def _cesta(con, cesta_id):
 
 @mcp.tool(annotations=LEITURA)
 def listar_cestas() -> list[dict]:
-    """Lista as cestas (orçamentos) existentes, com número de itens e total com BDI."""
+    """Lista as cestas (orçamentos) existentes, com categoria, número de itens e total com BDI."""
     con = _con()
     try:
         out = []
         for c in con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC").fetchall():
             itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? AND nivel='item'", (c["id"],)).fetchall()
             _, sem, com = orcamento.totais(c["bdi"], itens)
-            out.append(dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], data_base=_data_base(con, c), itens=len(itens),
+            out.append(dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), bdi_percentual=c["bdi"], data_base=_data_base(con, c), itens=len(itens),
                             total_sem_bdi=sem, total_com_bdi=com, atualizado_em=c["atualizado_em"]))
         return out
     finally:
@@ -242,7 +259,7 @@ def ver_cesta(cesta_id: int) -> dict:
         c = _cesta(con, cesta_id)
         itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta_id,)).fetchall()
         linhas, sem, com = orcamento.estruturar(c["bdi"], itens)
-        return dict(id=c["id"], nome=c["nome"], bdi_percentual=c["bdi"], data_base=_data_base(con, c),
+        return dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), bdi_percentual=c["bdi"], data_base=_data_base(con, c),
                     total_sem_bdi=sem, total_com_bdi=com,
                     itens=[dict(item_id=l["id"], item=l["num"], macroitem=True, descricao=l["descricao"],
                                 subtotal_sem_bdi=l["subtotal_sem"], subtotal_com_bdi=l["subtotal_com"])
@@ -257,26 +274,32 @@ def ver_cesta(cesta_id: int) -> dict:
 
 
 @mcp.tool(annotations=ESCRITA)
-def criar_cesta(nome: str, bdi_percentual: float = 0, referencia: Referencia = "") -> dict:
-    """Cria uma cesta (orçamento) vazia. bdi_percentual em % (ex.: 25 para 25%). A referencia vira a data-base dela."""
+def criar_cesta(nome: str, bdi_percentual: float = 0, referencia: Referencia = "", categoria: str = "",
+                criar_categoria: bool = False) -> dict:
+    """Cria uma cesta (orçamento) vazia. bdi_percentual em % (ex.: 25 para 25%). A referencia vira a data-base dela.
+    categoria: nome do grupo de orçamentos (ex.: "SMEC"); vazio = sem categoria."""
     con = _con()
     try:
         ref = _ctx(con, referencia)["SINAPI"]
         with con:
-            cid = orcamento.criar(con, nome.strip() or "Orçamento", bdi=bdi_percentual, sinapi=refs.chave(ref) if ref else "")
-        return dict(id=cid, nome=nome, bdi_percentual=bdi_percentual, data_base=_data_base(con, _cesta(con, cid)),
+            cid = orcamento.criar(con, nome.strip() or "Orçamento", bdi=bdi_percentual, sinapi=refs.chave(ref) if ref else "",
+                                  categoria_id=_id_categoria(con, categoria, criar_categoria))
+        return dict(id=cid, nome=nome, categoria=categoria or None, bdi_percentual=bdi_percentual, data_base=_data_base(con, _cesta(con, cid)),
                     link=f"{URL}/cesta?id={cid}")
     finally:
         con.close()
 
 
 @mcp.tool(annotations=ESCRITA)
-def editar_cesta(cesta_id: int, nome: str | None = None, bdi_percentual: float | None = None) -> dict:
-    """Renomeia a cesta e/ou altera o BDI (%)."""
+def editar_cesta(cesta_id: int, nome: str | None = None, bdi_percentual: float | None = None,
+                 categoria: str | None = None, criar_categoria: bool = False) -> dict:
+    """Renomeia a cesta, altera o BDI (%) e/ou muda a categoria ("" = sem categoria)."""
     con = _con()
     try:
         _cesta(con, cesta_id)
         with con:
+            if categoria is not None:
+                con.execute("UPDATE cesta SET categoria_id=? WHERE id=?", (_id_categoria(con, categoria, criar_categoria), cesta_id))
             if nome:
                 con.execute("UPDATE cesta SET nome=? WHERE id=?", (nome.strip(), cesta_id))
             if bdi_percentual is not None:

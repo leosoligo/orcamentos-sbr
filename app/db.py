@@ -134,6 +134,11 @@ CREATE TABLE IF NOT EXISTS recente (
 );
 
 -- Preferências do app (ex.: ref_SINAPI = referência padrão).
+CREATE TABLE IF NOT EXISTS categoria (          -- grupos de orçamentos criados pelo usuário (SBR, SMEC...)
+    id   INTEGER PRIMARY KEY,
+    nome TEXT NOT NULL UNIQUE COLLATE NOCASE
+);
+
 CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 
 -- Cadernos técnicos SINAPI: página onde cada composição aparece.
@@ -189,6 +194,8 @@ def init_db(con: sqlite3.Connection) -> None:
     for col in ("ref_sinapi", "ref_setop"):
         if col not in cols:
             con.execute(f"ALTER TABLE cesta ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    if "categoria_id" not in cols:
+        con.execute("ALTER TABLE cesta ADD COLUMN categoria_id INTEGER REFERENCES categoria(id) ON DELETE SET NULL")
     from app import refs
     for base in refs.BASES:  # fixa a referência padrão e a data-base antes que outra importação chegue
         ref = refs.padrao(con, base)

@@ -96,21 +96,116 @@
   };
   const brl = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  // ---------- adicionar à cesta / favoritar
+  // ---------- favoritar
   document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-cesta], [data-favorito]");
+    const b = e.target.closest("[data-favorito]");
     if (!b) return;
     e.preventDefault();
-    const [tipo, item_id] = (b.dataset.cesta || b.dataset.favorito).split(":");
+    const [tipo, item_id] = b.dataset.favorito.split(":");
     try {
-      if (b.dataset.cesta) {
-        await window.seletor.adicionar(tipo, item_id);
+      const r = await post(B + "/favorito", { tipo, item_id });
+      b.setAttribute("aria-pressed", r.favorito);
+      toast(r.favorito ? "Adicionado aos favoritos" : "Removido dos favoritos");
+    } catch { toast("Erro — tente novamente"); }
+  });
+
+  // ---------- expandir os itens de uma composição (dentro da tabela ou de um resultado da busca)
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-expand]");
+    if (!b) return;
+    const linha = b.closest("tr, li"), prox = linha.nextElementSibling;
+    if (b.getAttribute("aria-expanded") === "true") {
+      if (prox?.classList.contains("sub-linha")) prox.remove();
+      b.setAttribute("aria-expanded", "false");
+      return;
+    }
+    b.setAttribute("aria-expanded", "true");
+    const sub = document.createElement(linha.tagName);
+    sub.className = "sub-linha";
+    sub.innerHTML = linha.tagName === "TR" ? `<td colspan="${linha.cells.length}"><small>Carregando…</small></td>` : "<div><small>Carregando…</small></div>";
+    linha.after(sub);
+    const r = await fetch(b.dataset.expand).catch(() => null);
+    sub.firstElementChild.innerHTML = r?.ok ? await r.text() : "<small>Erro ao carregar</small>";
+  });
+
+  // ---------- calculadora de custo em função da distância (SETOP transporte: "aX + b")
+  document.querySelectorAll("[data-formula]").forEach((box) => {
+    const m = box.dataset.formula.match(/([\d.,]+)\s*X\s*\+\s*([\d.,]+)/i);
+    if (!m) return box.remove();
+    const n = (s) => parseFloat(s.replace(/\./g, "").replace(",", "."));
+    const [a, b] = [n(m[1]), n(m[2])];
+    const out = box.querySelector("[data-resultado]");
+    box.querySelector("input").addEventListener("input", (e) => {
+      const x = parseFloat(e.target.value);
+      out.textContent = isNaN(x) ? "—" : "R$ " + brl(a * x + b);
+    });
+  });
+
+  // ---------- acompanhamento da importação
+  const st = document.getElementById("status-importacao");
+  if (st && st.dataset.rodando === "true") {
+    const timer = setInterval(async () => {
+      const s = await (await fetch(B + "/importar/status")).json();
+      const pre = st.querySelector(".log");
+      if (pre) pre.textContent = s.log.join("\n");
+      if (!s.rodando) { clearInterval(timer); setTimeout(() => location.reload(), 800); }
+    }, 1000);
+  }
+
+  // ---------- menus suspensos e confirmações
+  document.addEventListener("click", (e) => {
+    const aberto = e.target.closest("details.pop");
+    document.querySelectorAll("details.pop[open]").forEach((d) => {
+      if (d !== aberto || e.target.closest(".pop-lista a, .pop-lista button")) d.open = false;
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll("details.pop[open]").forEach((d) => { d.open = false; d.querySelector("summary").focus(); });
+  });
+  document.addEventListener("submit", (e) => {
+    const msg = e.target.dataset?.confirmar;
+    if (msg && !confirm(msg)) e.preventDefault();
+  });
+
+  // ---------- categorias dos orçamentos
+  const novaCategoria = async () => {
+    const nome = prompt("Nome da categoria (ex.: SMEC):");
+    if (!nome || !nome.trim()) return null;
+    try { return await post(B + "/categoria/nova", { nome }); } catch (err) { toast(err.aviso || "Erro ao criar a categoria", 5000); return null; }
+  };
+  document.querySelectorAll("select[data-categoria]").forEach((s) => { s.dataset.antes = s.value; });
+  document.addEventListener("change", async (e) => {
+    const s = e.target.closest("select[data-categoria]");
+    if (!s) return;
+    if (s.value === "nova") {
+      const c = await novaCategoria();
+      if (!c) { s.value = s.dataset.antes; return; }
+      if (![...s.options].some((o) => o.value === String(c.id))) s.querySelector('[value="nova"]').before(new Option(c.nome, c.id));
+      s.value = String(c.id);
+    }
+    if (s.dataset.catSalvar) {
+      try { await post(s.dataset.catSalvar, { categoria: s.value }); toast("Categoria salva"); }
+      catch { s.value = s.dataset.antes; toast("Erro ao salvar"); return; }
+      if (s.closest(".cat")) location.reload();
+    }
+    s.dataset.antes = s.value;
+  });
+  document.getElementById("nova-categoria")?.addEventListener("click", async () => { if (await novaCategoria()) location.reload(); });
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-cat-renomear], [data-cat-excluir]");
+    if (!b) return;
+    try {
+      if (b.dataset.catRenomear) {
+        const nome = prompt("Novo nome da categoria:", b.dataset.nome);
+        if (!nome || !nome.trim() || nome === b.dataset.nome) return;
+        await post(`${B}/categoria/${b.dataset.catRenomear}/renomear`, { nome });
       } else {
-        const r = await post(B + "/favorito", { tipo, item_id });
-        b.setAttribute("aria-pressed", r.favorito);
-        toast(r.favorito ? "Adicionado aos favoritos" : "Removido dos favoritos");
+        if (!confirm(`Excluir a categoria “${b.dataset.nome}”? Os orçamentos dela não são apagados: ficam em “Sem categoria”.`)) return;
+        await post(`${B}/categoria/${b.dataset.catExcluir}/excluir`);
       }
-    } catch (err) { toast(err.aviso || "Erro — tente novamente", err.aviso ? 7000 : 1600); }
+      location.reload();
+    } catch (err) { toast(err.aviso || "Erro — tente novamente", err.aviso ? 5000 : 1600); }
   });
 
   // ---------- página do orçamento (macroitens, numeração, busca embutida)
@@ -124,25 +219,48 @@
       cesta.querySelectorAll("#cesta-tabela tr[data-item]").forEach((tr) => {
         if (tr.hasAttribute("data-titulo")) {
           fecharGrupo(); titulo = tr; sub = 0; nt += 1; ni = 0;
-          tr.querySelector(".ordem").textContent = nt;
+          tr.querySelector("[data-num]").textContent = nt;
           return;
         }
         ni += 1;
-        tr.querySelector(".ordem").textContent = titulo ? `${nt}.${ni}` : ni;
+        tr.querySelector("[data-num]").textContent = titulo ? `${nt}.${ni}` : ni;
         const q = lerNum(tr.querySelector("[name=quantidade]").value) || 0;
         const p = lerNum(tr.querySelector("[name=preco]").value);
-        const cel = tr.querySelector("[data-total]");
-        if (isNaN(p)) { cel.textContent = "—"; return; }
+        const cel = tr.querySelector("[data-total]"), celBdi = tr.querySelector("[data-pbdi]");
+        if (isNaN(p)) { cel.textContent = celBdi.textContent = "—"; return; }
         const r2 = (v) => Math.round((v + 1e-9) * 100) / 100;  // mesmo arredondamento do servidor/planilha
         const pBdi = r2(p * (1 + bdi));
         const tot = r2(q * pBdi);
         soma += r2(q * p);
         somaBdi += tot; sub += tot;
+        celBdi.textContent = brl(pBdi);
         cel.textContent = brl(tot);
       });
       fecharGrupo();
-      cesta.querySelector("[data-soma]") && (cesta.querySelector("[data-soma]").textContent = "R$ " + brl(soma));
-      cesta.querySelector("[data-soma-bdi]") && (cesta.querySelector("[data-soma-bdi]").textContent = "R$ " + brl(somaBdi));
+      const por = (sel, txt) => { cesta.querySelector(sel).textContent = txt; };
+      por("[data-soma]", "R$ " + brl(soma)); por("[data-soma-bdi]", "R$ " + brl(somaBdi));
+      por("[data-valor-bdi]", "R$ " + brl(somaBdi - soma));
+      por("[data-pct]", (bdi * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
+    };
+    // macroitens recolhidos: lembrados por orçamento nesta sessão
+    const chaveDobra = "recolhidos-" + cid;
+    let dobrados = new Set(JSON.parse(sessionStorage.getItem(chaveDobra) || "[]"));
+    const dobrar = () => {
+      sessionStorage.setItem(chaveDobra, JSON.stringify([...dobrados]));
+      cesta.querySelectorAll("tr[data-titulo]").forEach((t) => t.querySelector("[data-dobrar]").setAttribute("aria-expanded", !dobrados.has(t.dataset.item)));
+      cesta.querySelectorAll("tr[data-grupo]").forEach((t) => { t.hidden = dobrados.has(t.dataset.grupo); });
+    };
+    // seleção de várias linhas
+    const barraSel = document.getElementById("orc-selecao"), destino = document.getElementById("sel-destino");
+    const marcados = () => [...cesta.querySelectorAll("[data-sel]:checked")];
+    const contarSel = () => {
+      const n = marcados().length;
+      barraSel.hidden = !n;
+      document.getElementById("sel-n").textContent = `${n} ${n === 1 ? "item selecionado" : "itens selecionados"}`;
+      const marcar = (cx, itens) => { const m = itens.filter((i) => i.checked).length; cx.checked = m > 0 && m === itens.length; cx.indeterminate = m > 0 && m < itens.length; };
+      const todos = cesta.querySelector("[data-sel-todos]");
+      if (todos) marcar(todos, [...cesta.querySelectorAll("[data-sel]")]);
+      cesta.querySelectorAll("[data-sel-grupo]").forEach((g) => marcar(g, [...cesta.querySelectorAll(`tr[data-grupo="${g.closest("tr").dataset.item}"] [data-sel]`)]));
     };
     // "Incluir em": opções vêm da tabela (macroitens atuais); a escolha fica guardada por orçamento
     const incluirEm = document.getElementById("incluir-em");
@@ -152,13 +270,22 @@
       incluirEm.innerHTML = document.getElementById("incluir-em-opcoes").innerHTML;
       incluirEm.value = [...incluirEm.options].some((o) => o.value === atual) ? atual : "";
     };
+    const opcoesDestino = () => {
+      destino.innerHTML = document.getElementById("incluir-em-opcoes").innerHTML;
+      destino.options[0].textContent = "Início, fora de macroitem";
+    };
     incluirEm.addEventListener("change", () => sessionStorage.setItem(chave, incluirEm.value));
     // recarrega só a tabela, sem perder a busca
     const atualizar = async (focar) => {
       const html = await (await fetch(`${B}/orcamento?id=${cid}`)).text();
       const novo = new DOMParser().parseFromString(html, "text/html").getElementById("cesta-tabela");
       document.getElementById("cesta-tabela").replaceWith(novo);
-      opcoes(); recalcular();
+      opcoes(); opcoesDestino(); recalcular(); contarSel();
+      if (focar) {
+        const tr = cesta.querySelector(`tr[data-item="${focar}"]`);
+        if (tr?.dataset.grupo) dobrados.delete(tr.dataset.grupo);
+      }
+      dobrar();
       if (focar) {
         const tr = cesta.querySelector(`tr[data-item="${focar}"]`);
         if (tr) {
@@ -169,6 +296,13 @@
     };
     cesta.addEventListener("input", (e) => { if (!e.target.closest(".incluir")) recalcular(); });
     cesta.addEventListener("change", async (e) => {
+      const cx = e.target;
+      if (cx.matches("[data-sel], [data-sel-todos], [data-sel-grupo]")) {
+        const alvo = cx.matches("[data-sel-todos]") ? "[data-sel]" : cx.matches("[data-sel-grupo]") ? `tr[data-grupo="${cx.closest("tr").dataset.item}"] [data-sel]` : "";
+        if (alvo) cesta.querySelectorAll(alvo).forEach((i) => { i.checked = cx.checked; });
+        contarSel();
+        return;
+      }
       const i = e.target.closest("[data-salvar]");
       if (!i) return;
       try {
@@ -184,10 +318,16 @@
         if (incluirEm.value) dados.titulo_id = incluirEm.value;
         try {
           const r = await post(`${B}/cesta/${cid}/incluir`, dados);
-          document.getElementById("cesta-n").textContent = r.n;
           await atualizar(r.item_id);
           toast(r.sem_preco ? "Incluído sem preço (não há na data-base): informe o preço" : `Incluído em ${incluirEm.selectedOptions[0]?.textContent || "orçamento"}`, r.sem_preco ? 5000 : 1600);
         } catch (err) { toast(err.aviso || "Erro ao incluir", err.aviso ? 7000 : 1600); }
+        return;
+      }
+      const db = e.target.closest("[data-dobrar]");
+      if (db) {
+        const id = db.closest("tr").dataset.item;
+        dobrados.has(id) ? dobrados.delete(id) : dobrados.add(id);
+        dobrar();
         return;
       }
       const b = e.target.closest("[data-mover], [data-remover]");
@@ -210,9 +350,39 @@
           await post(`${B}/cesta/item/${id}/mover`, { direcao: +b.dataset.mover });
         }
         await atualizar();
-        const n = cesta.querySelectorAll("#cesta-tabela tr[data-item]:not([data-titulo])").length;
-        document.getElementById("cesta-n").textContent = n;
+        if (b.dataset.mover) {  // reabre o menu da linha para mover mais de uma posição
+          const m = cesta.querySelector(`tr[data-item="${id}"] details.pop`);
+          if (m) { m.open = true; m.querySelector(`[data-mover="${b.dataset.mover}"]`).focus(); }
+        }
       } catch { toast("Erro — tente novamente"); }
+    });
+    document.getElementById("sel-limpar").addEventListener("click", () => { marcados().forEach((i) => { i.checked = false; }); contarSel(); });
+    document.getElementById("sel-mover").addEventListener("click", async () => {
+      try {
+        const r = await post(`${B}/cesta/${cid}/itens/mover`, { ids: marcados().map((i) => i.value).join(","), titulo_id: destino.value });
+        const nome = destino.selectedOptions[0].textContent;
+        if (destino.value) dobrados.delete(destino.value);
+        await atualizar();
+        toast(`${r.n} ${r.n === 1 ? "item movido" : "itens movidos"} para ${nome}`, 3000);
+      } catch { toast("Erro ao mover"); }
+    });
+    document.getElementById("sel-remover").addEventListener("click", async () => {
+      const ids = marcados().map((i) => i.value);
+      if (!confirm(`Remover ${ids.length === 1 ? "1 item" : ids.length + " itens"} do orçamento?`)) return;
+      try { const r = await post(`${B}/cesta/${cid}/itens/remover`, { ids: ids.join(",") }); await atualizar(); toast(r.n === 1 ? "1 item removido" : `${r.n} itens removidos`); }
+      catch { toast("Erro ao remover"); }
+    });
+    // barra de ações
+    document.querySelector(".barra-orc").addEventListener("click", (e) => {
+      const acao = e.target.closest("[data-acao]")?.dataset.acao;
+      if (acao === "recolher" || acao === "expandir") {
+        dobrados = new Set(acao === "recolher" ? [...cesta.querySelectorAll("tr[data-titulo]")].map((t) => t.dataset.item) : []);
+        dobrar();
+      } else if (acao === "obs") {
+        const d = document.getElementById("orc-obs"); d.open = !d.open; if (d.open) d.querySelector("textarea").focus();
+      } else if (acao === "incluir") {
+        document.getElementById("incluir").scrollIntoView({ behavior: "smooth", block: "start" }); q.focus({ preventScroll: true });
+      } else if (acao === "macro") document.getElementById("novo-macro").click();
     });
     document.getElementById("novo-macro").addEventListener("click", async () => {
       const nome = prompt("Nome do macroitem (ex.: Pintura):");
@@ -234,9 +404,25 @@
         try { res.innerHTML = await (await fetch(B + "/buscar?" + p, { signal: ctrl.signal })).text(); } catch { /* cancelada */ }
       }, 250);
     });
-    opcoes();
-    recalcular();
+    opcoes(); opcoesDestino();
+    recalcular(); dobrar(); contarSel();
   }
+})();
+
+// ---------- menu lateral: recolher (computador) e gaveta (celular)
+(() => {
+  const raiz = document.documentElement, lateral = document.getElementById("lateral");
+  if (!lateral) return;
+  const abrir = document.getElementById("abrir-menu"), fundo = document.getElementById("lateral-fundo");
+  document.getElementById("recolher").addEventListener("click", () => {
+    const r = raiz.dataset.menu === "recolhido";
+    if (r) delete raiz.dataset.menu; else raiz.dataset.menu = "recolhido";
+    try { localStorage.setItem("menu", r ? "aberto" : "recolhido"); } catch (e) {}
+  });
+  const gaveta = (aberta) => { lateral.classList.toggle("aberta", aberta); fundo.hidden = !aberta; abrir.setAttribute("aria-expanded", aberta); };
+  abrir.addEventListener("click", () => { gaveta(true); lateral.querySelector(".modulos a").focus(); });
+  fundo.addEventListener("click", () => gaveta(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && lateral.classList.contains("aberta")) { gaveta(false); abrir.focus(); } });
 })();
 
 // ---------- tema: automático -> claro -> escuro
@@ -269,121 +455,21 @@
     for (const c of cartoes) { const ok = !q || c.dataset.busca.includes(q); c.hidden = !ok; vis += ok; }
     const v = document.getElementById("orc-vazio");
     if (v) v.hidden = vis > 0;
+    for (const s of document.querySelectorAll(".cat")) {
+      const tem = s.querySelector(".orc:not([hidden])");
+      s.hidden = q && !tem;
+      if (q && tem) s.firstElementChild.open = true;
+    }
   });
-})();
-
-// ---------- seletor do orçamento ativo (cabeçalho)
-(() => {
-  const raiz = document.getElementById("seletor");
-  if (!raiz) return;
-  const btn = document.getElementById("seletor-btn"), painel = document.getElementById("seletor-painel");
-  const q = document.getElementById("seletor-q"), lista = document.getElementById("seletor-lista");
-  const aviso = document.getElementById("seletor-aviso"), form = document.getElementById("seletor-novo");
-  const brl = (v) => "R$ " + (v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const enviar = async (url, dados = {}) => {
-    const r = await fetch(url, { method: "POST", body: new URLSearchParams(dados) });
-    const corpo = await r.json().catch(() => ({}));
-    if (!r.ok && r.status !== 409) throw Object.assign(new Error(corpo.detail || r.status), { aviso: r.status === 422 && typeof corpo.detail === "string" ? corpo.detail : "" });
-    return Object.assign(corpo, { _status: r.status });
-  };
-  let dados = { ativo_id: btn.dataset.id ? +btn.dataset.id : null, lista: [] }, pendente = null;
-
-  // cabeçalho
-  const mostrar = (r) => {
-    dados.ativo_id = r.id;
-    btn.dataset.id = r.id; btn.dataset.nome = r.nome;
-    btn.classList.remove("vazio");
-    btn.querySelector("small").textContent = "Adicionando em";
-    document.getElementById("cesta-nome").textContent = r.nome;
-    const n = document.getElementById("cesta-n"); n.hidden = false; n.textContent = r.n;
-    document.getElementById("cesta-total").textContent = brl(r.total);
-    btn.classList.remove("pulso"); void btn.offsetWidth; btn.classList.add("pulso");
-  };
-
-  // painel
-  const desenhar = () => {
-    const t = q.value.trim().toLowerCase();
-    const itens = dados.lista.filter((o) => !t || `${o.nome} ${o.os || ""}`.toLowerCase().includes(t));
-    lista.innerHTML = itens.map((o) => `
-      <li><button type="button" data-escolher="${o.id}" class="${o.id === dados.ativo_id ? "atual" : ""}" aria-current="${o.id === dados.ativo_id}">
-        <span class="ok" aria-hidden="true">${o.id === dados.ativo_id ? "✓" : ""}</span>
-        <span class="nome">${esc(o.nome)}<small>${o.os ? "OS " + esc(o.os) + " · " : ""}${o.n} ${o.n === 1 ? "item" : "itens"} · ${esc(o.status || "")}</small></span>
-        <span class="tot">${brl(o.total)}</span>
-      </button></li>`).join("") || `<li class="seletor-vazio">${dados.lista.length ? "Nenhum orçamento encontrado." : "Nenhum orçamento ainda. Crie o primeiro abaixo."}</li>`;
-  };
-  const abrir = async (comAviso = false) => {
-    aviso.hidden = !comAviso;
-    painel.hidden = false; btn.setAttribute("aria-expanded", "true");
-    try { dados = await (await fetch(B + "/cesta/resumo")).json(); } catch { /* mantém a lista anterior */ }
-    desenhar();
-    if (!dados.lista.length) { form.hidden = false; form.elements.nome.focus(); } else q.focus();
-  };
-  const fechar = () => { painel.hidden = true; btn.setAttribute("aria-expanded", "false"); form.hidden = true; q.value = ""; pendente = null; };
-  btn.addEventListener("click", () => (painel.hidden ? abrir() : fechar()));
-  document.addEventListener("click", (e) => { if (!painel.hidden && !raiz.contains(e.target) && !e.target.closest("[data-cesta], #toast")) fechar(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !painel.hidden) { fechar(); btn.focus(); } });
-  q.addEventListener("input", desenhar);
-  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lista.querySelector("[data-escolher]")?.click(); } });
-
-  const usar = async (r) => {
-    mostrar(r);
-    const p = pendente; fechar();
-    if (p) {
-      try { await adicionar(p.tipo, p.item_id, r.id); } catch (err) { toast(err.aviso || "Erro ao adicionar", 7000); }
-    } else if (document.getElementById("busca")) location.reload();  // os preços da pesquisa seguem a data-base do orçamento
-    else toast(`Agora adicionando em “${r.nome}”`);
-  };
-  lista.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-escolher]");
-    if (!b) return;
-    try { await usar(await enviar(`${B}/cesta/${b.dataset.escolher}/ativar`)); } catch { toast("Erro ao trocar o orçamento"); }
-  });
-  document.getElementById("seletor-mostrar-novo").addEventListener("click", () => { form.hidden = false; form.elements.nome.focus(); });
-  form.querySelector("[data-cancelar]").addEventListener("click", () => { form.hidden = true; });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try { await usar(await enviar(B + "/cesta/nova", { nome: form.elements.nome.value, os: form.elements.os.value, json: 1 })); form.reset(); }
-    catch { toast("Erro ao criar o orçamento"); }
-  });
-
-  // adicionar (botão + da pesquisa) com confirmação, Desfazer e Ver orçamento
-  const avisar = (r) => {
-    const t = document.getElementById("toast");
-    t.innerHTML = `<span>Adicionado a “${esc(r.nome)}”<small>${esc(r.referencia || "")}${r.sem_preco ? " · sem preço, informe no orçamento" : ""}</small></span><button type="button" data-desfazer="${r.item_id}">Desfazer</button><a href="${B}/orcamento?id=${r.id}">Ver orçamento</a>`;
-    t.classList.add("on", "acoes");
-    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on", "acoes"), 5000);
-  };
-  document.getElementById("toast").addEventListener("click", async (e) => {
-    const d = e.target.closest("[data-desfazer]"), t = e.currentTarget;
-    if (!d) return;
-    t.classList.remove("acoes");
-    await enviar(`${B}/cesta/item/${d.dataset.desfazer}/remover`);
-    const r = await (await fetch(B + "/cesta/resumo")).json();
-    const o = r.lista.find((x) => x.id === r.ativo_id);
-    if (o) mostrar(o);
-    toast("Item removido");
-  });
-  const adicionar = async (tipo, item_id, cesta_id) => {
-    const dadosAdd = { tipo, item_id };
-    if (cesta_id) dadosAdd.cesta_id = cesta_id;
-    const r = await enviar(B + "/cesta/adicionar", dadosAdd);
-    if (r._status === 409) { await abrir(true); pendente = { tipo, item_id }; return; }
-    mostrar(r); avisar(r);
-  };
-  window.seletor = { adicionar, abrir };
-
-  // dica do botão + diz para onde vai o item
-  document.addEventListener("mouseover", (e) => {
-    const b = e.target.closest("[data-cesta]");
-    if (b) b.title = btn.dataset.nome ? `Adicionar a “${btn.dataset.nome}”` : "Adicionar a um orçamento (escolher)";
-  });
-
-  // lista de orçamentos: "Usar para adicionar"
-  document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-usar]");
-    if (!b) return;
-    try { const r = await enviar(`${B}/cesta/${b.dataset.usar}/ativar`); mostrar(r); location.reload(); } catch { toast("Erro"); }
+  // categorias recolhidas: lembradas neste aparelho
+  const ler = () => { try { return new Set(JSON.parse(localStorage.getItem("cat-recolhidas") || "[]")); } catch (e) { return new Set(); } };
+  document.querySelectorAll(".cat").forEach((s) => {
+    const d = s.firstElementChild;
+    if (ler().has(s.dataset.cat)) d.open = false;
+    d.querySelector("summary").addEventListener("click", () => {
+      const r = ler(); d.open ? r.add(s.dataset.cat) : r.delete(s.dataset.cat);  // antes de alternar
+      try { localStorage.setItem("cat-recolhidas", JSON.stringify([...r])); } catch (e) {}
+    });
   });
 })();
 

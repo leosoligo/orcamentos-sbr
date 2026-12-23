@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% import "_ref.html" as sel with context %}
-{% block title %}Importar · Consulta Referências{% endblock %}
+{% block title %}Referências · Consulta Referências{% endblock %}
 {% block conteudo %}
-<h1>Importar referências</h1>
+<h1>Referências</h1>
 
 <section class="cartao" id="status-importacao" data-rodando="{{ 'true' if status.rodando else 'false' }}">
   {% if status.rodando or status.log %}
@@ -18,7 +18,7 @@
 <h2>Referência padrão</h2>
 <form class="ref-linha cartao" method="post" action="{{ B }}/referencia-padrao">
   <span>SINAPI</span> {{ sel.seletor(padrao) }} <button class="btn">Salvar como padrão</button>
-  <small>Usada na pesquisa sem orçamento ativo e nos orçamentos novos. Os orçamentos existentes mantêm a data-base deles.</small>
+  <small>Usada na Consulta e nos orçamentos novos. Os orçamentos existentes mantêm a data-base deles.</small>
 </form>
 {% endif %}
 

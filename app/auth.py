@@ -73,10 +73,10 @@ def _pagina(erro: str = "", destino: str = "/") -> HTMLResponse:
     msg = f'<p style="color:#b00020">{escape(erro)}</p>' if erro else ""
     return HTMLResponse(f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar</title>
-<style>body{{font-family:system-ui,sans-serif;background:#f4f6f9;display:grid;place-items:center;height:100vh;margin:0}}
+<style>body{{font-family:system-ui,sans-serif;background:#f7f4ef;display:grid;place-items:center;height:100vh;margin:0}}
 form{{background:#fff;padding:28px;border-radius:10px;box-shadow:0 2px 12px #0002;width:min(320px,90vw)}}
-h1{{font-size:18px;color:#1f4e79;margin:0 0 14px}}input,button{{width:100%;padding:10px;font-size:16px;box-sizing:border-box;margin-top:8px}}
-button{{background:#1f4e79;color:#fff;border:0;border-radius:6px}}</style></head><body>
+h1{{font-size:18px;color:#1b1f27;margin:0 0 14px}}input,button{{width:100%;padding:10px;font-size:16px;box-sizing:border-box;margin-top:8px}}
+button{{background:#b85a14;color:#fff;border:0;border-radius:6px}}</style></head><body>
 <form method="post" action="{PREFIXO}/login"><h1>Consulta Referências</h1>{msg}
 <input name="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" autofocus required>
 <input type="password" name="senha" placeholder="Senha" autocomplete="current-password" required>

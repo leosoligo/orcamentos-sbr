@@ -3,67 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1f4e79">
+  <meta name="theme-color" content="#1b1f27">
   <title>{% block title %}Consulta Referências{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e79'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>CR</text></svg>">
-  <script>window.B="{{ B }}";try{var t=localStorage.getItem("tema");if(t==="claro"||t==="escuro")document.documentElement.dataset.tema=t}catch(e){}</script>
-  <link rel="stylesheet" href="{{ B }}/static/app.css?v=16">
-  <script src="{{ B }}/static/app.js?v=14" defer></script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23b85a14'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>CR</text></svg>">
+  <script>window.B="{{ B }}";try{var t=localStorage.getItem("tema");if(t==="claro"||t==="escuro")document.documentElement.dataset.tema=t;if(localStorage.getItem("menu")==="recolhido")document.documentElement.dataset.menu="recolhido"}catch(e){}</script>
+  <link rel="stylesheet" href="{{ B }}/static/app.css?v=17">
+  <script src="{{ B }}/static/app.js?v=15" defer></script>
 </head>
 <body>
-  <header class="topo">
-    <a href="{{ B }}/" class="marca">Consulta<b>Referências</b></a>
-    {% set cesta_topo = cesta_atual(request) %}
-    <nav class="menu">
-      <a href="{{ B }}/pesquisa" title="Pesquisar composições e insumos">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span class="menu-txt">Pesquisar</span>
-      </a>
-      <a href="{{ B }}/proprias" title="Composições próprias">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M18 15v6m-3-3h6"/></svg>
-        <span class="menu-txt">Próprias</span>
-      </a>
-      <div class="seletor" id="seletor">
-        <button type="button" class="seletor-btn{% if not cesta_topo %} vazio{% endif %}" id="seletor-btn" aria-haspopup="dialog" aria-expanded="false"
-                title="Orçamento onde o botão + adiciona os itens" data-id="{{ cesta_topo.id if cesta_topo else '' }}" data-nome="{{ cesta_topo.nome if cesta_topo else '' }}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
-          <span class="seletor-txt">
-            <small>{{ "Adicionando em" if cesta_topo else "Nenhum orçamento ativo" }}</small>
-            <b id="cesta-nome">{{ cesta_topo.nome if cesta_topo else "Escolher orçamento" }}</b>
-          </span>
-          <span id="cesta-n" class="contador"{% if not cesta_topo %} hidden{% endif %}>{{ cesta_topo.n if cesta_topo else 0 }}</span>
-          <span class="seletor-total" id="cesta-total">{% if cesta_topo %}R$ {{ cesta_topo.total|num }}{% endif %}</span>
-          <svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <div class="seletor-painel" id="seletor-painel" role="dialog" aria-label="Escolher orçamento ativo" hidden>
-          <p class="seletor-aviso" id="seletor-aviso" hidden>Escolha o orçamento onde o item será adicionado.</p>
-          <input type="search" id="seletor-q" placeholder="Buscar orçamento ou nº da OS" aria-label="Buscar orçamento">
-          <ul class="seletor-lista" id="seletor-lista"></ul>
-          <form class="seletor-novo" id="seletor-novo" hidden>
-            <input name="nome" placeholder="Nome do orçamento" required>
-            <input name="os" placeholder="Nº da OS (opcional)">
-            <div><button class="btn primario">Criar e usar</button> <button type="button" class="btn" data-cancelar>Cancelar</button></div>
-          </form>
-          <div class="seletor-rodape">
-            <button type="button" class="btn" id="seletor-mostrar-novo">+ Novo orçamento</button>
-            <a class="btn" href="{{ B }}/orcamento" id="seletor-abrir">Abrir orçamento</a>
-            <a class="seletor-todos" href="{{ B }}/">Todos os orçamentos</a>
-          </div>
-        </div>
-      </div>
-      <button type="button" id="tema" title="Tema: automático" aria-label="Alternar tema">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg>
-        <span class="menu-txt" id="tema-txt">Auto</span>
-      </button>
-      <a href="{{ B }}/importar" title="Importar referências">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
-        <span class="menu-txt">Importar</span>
-      </a>
+  {% set mod = modulo(request) %}
+  <aside class="lateral" id="lateral">
+    <a href="{{ B }}/" class="marca" title="Métrica · Orçamentos"><img src="{{ B }}/static/logo.png" alt="Métrica Projetos e Consultoria" width="400" height="168"><b aria-hidden="true">M</b></a>
+    <nav class="modulos" aria-label="Módulos">
+      {% for id, rota, nome, icone in [
+        ("orcamentos", "/", "Orçamentos", '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+        ("proprias", "/proprias", "Composições próprias", '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+        ("consulta", "/pesquisa", "Consulta", '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+        ("referencias", "/importar", "Referências", '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>')] %}
+      <a href="{{ B }}{{ rota }}" title="{{ nome }}"{% if mod == id %} class="atual" aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">{{ icone|safe }}</svg><span>{{ nome }}</span></a>
+      {% endfor %}
     </nav>
-  </header>
-  <main class="conteudo">
-    {% block conteudo %}{% endblock %}
-  </main>
+    <div class="lateral-pe">
+      <button type="button" id="tema" title="Tema: automático">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg>
+        <span>Tema: <span id="tema-txt">Auto</span></span>
+      </button>
+      <button type="button" id="recolher" title="Recolher ou expandir o menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M19 6l-6 6 6 6"/></svg><span>Recolher menu</span>
+      </button>
+    </div>
+  </aside>
+  <div class="lateral-fundo" id="lateral-fundo" hidden></div>
+  <div class="area">
+    <header class="topo-movel">
+      <button type="button" id="abrir-menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <b>{{ {"orcamentos": "Orçamentos", "proprias": "Composições próprias", "consulta": "Consulta", "referencias": "Referências"}[mod] }}</b>
+    </header>
+    {% block barra %}{% endblock %}
+    <main class="conteudo {% block largura %}{% endblock %}">
+      {% block conteudo %}{% endblock %}
+    </main>
+  </div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

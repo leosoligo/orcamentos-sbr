@@ -35,11 +35,41 @@ def localizar(con, base, codigo, ctx, tipo=None):
     return None, None
 
 
-def criar(con, nome, os="", bdi=0, sinapi=""):
+# ---------------------------------------------------------------- categorias
+def categorias(con):
+    """Categorias em ordem alfabética, sem diferenciar acentos."""
+    return sorted(con.execute("SELECT * FROM categoria").fetchall(),
+                  key=lambda c: unicodedata.normalize("NFKD", c["nome"].lower()).encode("ascii", "ignore"))
+
+
+def categoria_por_nome(con, nome):
+    nome = " ".join((nome or "").split()).lower()
+    return next((c for c in categorias(con) if c["nome"].lower() == nome), None)
+
+
+def criar_categoria(con, nome):
+    """Id da categoria com esse nome, criando se não existir."""
+    nome = " ".join((nome or "").split())
+    if not nome:
+        raise ValueError("Informe o nome da categoria.")
+    c = categoria_por_nome(con, nome)
+    return c["id"] if c else con.execute("INSERT INTO categoria (nome) VALUES (?)", (nome,)).lastrowid
+
+
+def renomear_categoria(con, cat_id, nome):
+    nome = " ".join((nome or "").split())
+    outra = categoria_por_nome(con, nome)
+    if not nome or (outra and outra["id"] != cat_id):
+        raise ValueError(f"Já existe a categoria “{outra['nome']}”." if outra else "Informe o nome da categoria.")
+    con.execute("UPDATE categoria SET nome=? WHERE id=?", (nome, cat_id))
+
+
+# ---------------------------------------------------------------- orçamento
+def criar(con, nome, os="", bdi=0, sinapi="", categoria_id=None):
     """Orçamento novo. A data-base (SINAPI escolhido ou padrão; SETOP padrão) fica gravada nele."""
     ctx = refs.contexto(con, sinapi=sinapi)
-    return con.execute("INSERT INTO cesta (nome, os, bdi, ref_sinapi, ref_setop) VALUES (?,?,?,?,?)",
-                       (nome, os, bdi, *(refs.chave(ctx[b]) if ctx[b] else "" for b in refs.BASES))).lastrowid
+    return con.execute("INSERT INTO cesta (nome, os, bdi, categoria_id, ref_sinapi, ref_setop) VALUES (?,?,?,?,?,?)",
+                       (nome, os, bdi, categoria_id, *(refs.chave(ctx[b]) if ctx[b] else "" for b in refs.BASES))).lastrowid
 
 
 def _reprecificar(con, it, ctx, por_texto):
@@ -231,6 +261,34 @@ def remover(con, item_id, grupo=False):
     tocar(con, it["cesta_id"])
 
 
+def mover_para(con, cesta_id, ids, titulo_id=None):
+    """Leva os itens `ids` (na ordem em que estão) para o fim do macroitem; sem `titulo_id`, para antes do 1º macroitem."""
+    itens = con.execute("SELECT id, nivel FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta_id,)).fetchall()
+    ids = set(ids)
+    movidos = [i for i in itens if i["id"] in ids and i["nivel"] != "titulo"]
+    fora = {i["id"] for i in movidos}
+    blocos = _blocos([i for i in itens if i["id"] not in fora])
+    if titulo_id:
+        bloco = next((b for b in blocos if b[0]["id"] == titulo_id and b[0]["nivel"] == "titulo"), None)
+        if bloco is None:
+            raise KeyError(titulo_id)
+        bloco += movidos
+    elif blocos and blocos[0][0]["nivel"] != "titulo":
+        blocos[0] += movidos
+    else:
+        blocos.insert(0, movidos)
+    _regravar_ordem(con, [i["id"] for b in blocos for i in b])
+    tocar(con, cesta_id)
+    return len(movidos)
+
+
+def remover_varios(con, cesta_id, ids):
+    """Remove itens (nunca macroitens) deste orçamento."""
+    n = sum(con.execute("DELETE FROM cesta_item WHERE id=? AND cesta_id=? AND nivel='item'", (i, cesta_id)).rowcount for i in set(ids))
+    tocar(con, cesta_id)
+    return n
+
+
 def estruturar(bdi_pct, itens):
     """Linhas com numeração (1, 1.1, ...), preço c/ BDI, total e subtotal por macroitem. Retorna (linhas, sem, com)."""
     linhas, sem, com = totais(bdi_pct, [dict(i) for i in itens if (i["nivel"] if "nivel" in i.keys() else "item") != "titulo"])
@@ -417,8 +475,8 @@ def duplicar(con, cesta_id, nome=None):
     c = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
     if not c:
         raise KeyError(cesta_id)
-    cur = con.execute("INSERT INTO cesta (nome, bdi, os, obs, status, ref_sinapi, ref_setop) VALUES (?,?,?,?,?,?,?)",
-                      (nome or f"{c['nome']} (cópia)", c["bdi"], c["os"], c["obs"], STATUS[0], c["ref_sinapi"], c["ref_setop"]))
+    cur = con.execute("INSERT INTO cesta (nome, bdi, os, obs, status, ref_sinapi, ref_setop, categoria_id) VALUES (?,?,?,?,?,?,?,?)",
+                      (nome or f"{c['nome']} (cópia)", c["bdi"], c["os"], c["obs"], STATUS[0], c["ref_sinapi"], c["ref_setop"], c["categoria_id"]))
     novo = cur.lastrowid
     con.execute("""INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade,
                                           referencia, extra, nivel)

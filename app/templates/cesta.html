@@ -1,85 +1,105 @@
 {% extends "base.html" %}
-{% import "_ref.html" as sel with context %}
+{% import "_cat.html" as cat with context %}
 {% block title %}{{ cesta.nome }} · Orçamento{% endblock %}
+{% block largura %}larga{% endblock %}
+{% block barra %}
+<nav class="barra-orc" aria-label="Ações do orçamento">
+  <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Exibir</summary>
+    <div class="pop-lista">
+      <button type="button" data-acao="recolher">Recolher macroitens</button>
+      <button type="button" data-acao="expandir">Expandir macroitens</button>
+      <button type="button" data-acao="obs">Observações</button>
+    </div></details>
+  <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4"/></svg>Editar</summary>
+    <div class="pop-lista">
+      <button type="button" data-acao="incluir">Incluir serviço</button>
+      <button type="button" data-acao="macro">Novo macroitem</button>
+      <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">Mudar data-base</a>
+      <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/excluir" data-confirmar="Excluir o orçamento “{{ cesta.nome }}” e todos os itens?"><button class="perigo">Excluir orçamento</button></form>
+    </div></details>
+  <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.2L3.5 17.4a2.2 2.2 0 0 0 3.1 3.1l5.7-5.7a4 4 0 0 0 5.2-5.3l-2.6 2.6-2.9-2.9 2.5-2.7Z"/></svg>Ferramentas</summary>
+    <div class="pop-lista">
+      <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/duplicar"><button>Copiar orçamento</button></form>
+      <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">Comparar preços</a>
+    </div></details>
+  <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg>Relatórios</summary>
+    <div class="pop-lista">
+      <a href="{{ B }}/cesta/{{ cesta.id }}/excel">Orçamento em Excel</a>
+    </div></details>
+  <button type="button" class="btn primario" data-acao="incluir">+ Incluir serviço</button>
+</nav>
+{% endblock %}
 {% block conteudo %}
-<div class="cesta-topo">
-  <a href="{{ B }}/" class="voltar">← Orçamentos</a>
-</div>
-
-<article class="cartao" id="cesta" data-id="{{ cesta.id }}">
-  <div class="cesta-cab">
-    <input class="cesta-nome" name="nome" value="{{ cesta.nome }}" aria-label="Nome do orçamento" data-salvar="{{ B }}/cesta/{{ cesta.id }}/editar">
-    <label class="cesta-bdi">BDI (%)
-      <input name="bdi" inputmode="decimal" value="{{ cesta.bdi|num }}" data-salvar="{{ B }}/cesta/{{ cesta.id }}/editar" data-bdi>
-    </label>
+{% set salvar = B ~ "/cesta/" ~ cesta.id ~ "/editar" %}
+<article id="cesta" data-id="{{ cesta.id }}">
+  <div class="orc-cab">
+    <a href="{{ B }}/" class="voltar">← Orçamentos</a>
+    <input class="cesta-nome" name="nome" value="{{ cesta.nome }}" aria-label="Nome do orçamento" data-salvar="{{ salvar }}">
+    <div class="orc-campos">
+      <label>Status
+        <select name="status" data-salvar="{{ salvar }}">
+          {% for s in status_lista %}<option {% if s == cesta.status %}selected{% endif %}>{{ s }}</option>{% endfor %}
+        </select></label>
+      <label>Categoria {{ cat.seletor(categorias, cesta.categoria_id, salvar) }}</label>
+      <label>Nº da OS <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" size="10" data-salvar="{{ salvar }}"></label>
+      <label>BDI (%) <input name="bdi" inputmode="decimal" value="{{ cesta.bdi|num }}" size="6" data-salvar="{{ salvar }}" data-bdi></label>
+      <div class="orc-base"><span>Data-base</span>
+        <p>{% if ctx.SINAPI %}<b>{{ ctx.SINAPI|ref }}</b>{% else %}<b class="alerta">SINAPI não importado</b>{% endif %} <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">comparar ou mudar</a>
+        {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}</small>{% endif %}</p>
+      </div>
+    </div>
+    <details class="orc-obs" id="orc-obs"{% if cesta.obs %} open{% endif %}><summary>Observações</summary>
+      <textarea name="obs" rows="2" aria-label="Observações" placeholder="Opcional" data-salvar="{{ salvar }}">{{ cesta.obs }}</textarea>
+    </details>
   </div>
-  <div class="cesta-meta">
-    <label>Nº da ordem de serviço
-      <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" data-salvar="{{ B }}/cesta/{{ cesta.id }}/editar">
-    </label>
-    <label>Status
-      <select name="status" data-salvar="{{ B }}/cesta/{{ cesta.id }}/editar">
-        {% for s in status_lista %}<option {% if s == cesta.status %}selected{% endif %}>{{ s }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="meta-obs">Observações
-      <textarea name="obs" rows="2" placeholder="Opcional" data-salvar="{{ B }}/cesta/{{ cesta.id }}/editar">{{ cesta.obs }}</textarea>
-    </label>
-  </div>
-
-  <form class="ref-linha data-base" action="{{ B }}/orcamento/comparar" method="get">
-    <input type="hidden" name="id" value="{{ cesta.id }}">
-    <span><b>Data-base</b> SINAPI</span> {{ sel.seletor(ctx.SINAPI) }}
-    <button class="btn" title="Mostra a diferença de preços antes de mudar qualquer coisa">Comparar ou mudar</button>
-    {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}</small>{% endif %}
-    {% if not ctx.SINAPI %}<small class="alerta">A data-base deste orçamento não está importada: escolha outra.</small>{% endif %}
-  </form>
 
   <div id="cesta-tabela">
   {% if itens %}
-  <table class="itens cesta-itens">
+  <table class="itens cesta-itens orc-itens">
     <thead><tr>
-      <th>Item</th><th>Código</th><th>Descrição</th><th>Un</th>
-      <th class="n">Quant.</th><th class="n">Preço unit.</th><th class="n">Total</th><th></th>
+      <th class="sel"><input type="checkbox" data-sel-todos aria-label="Selecionar todos os itens"></th><th>Item</th><th>Código</th><th>Descrição</th><th>Un</th>
+      <th class="n">Quant.</th><th class="n">Valor unit.</th><th class="n">Valor c/ BDI</th><th class="n">Total</th><th></th>
     </tr></thead>
     <tbody>
     {% for it in itens %}
       {% if it.nivel == "titulo" %}
       <tr class="macro" data-item="{{ it.id }}" data-titulo>
-        <td class="ordem">{{ it.num }}</td>
-        <td colspan="5"><input class="macro-nome" name="descricao" value="{{ it.descricao }}" aria-label="Nome do macroitem" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="sel"><input type="checkbox" data-sel-grupo aria-label="Selecionar os itens de {{ it.descricao }}"></td>
+        <td class="ordem"><button type="button" class="dobrar" data-dobrar aria-expanded="true" title="Recolher ou expandir">▾</button> <span data-num>{{ it.num }}</span></td>
+        <td class="macro-desc" colspan="6"><input class="macro-nome" name="descricao" value="{{ it.descricao }}" aria-label="Nome do macroitem" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
         <td class="n forte" data-subtotal title="Subtotal com BDI">—</td>
         <td class="acoes-item">
-          <button type="button" class="btn-mini" data-mover="-1" title="Subir o grupo">↑</button>
-          <button type="button" class="btn-mini" data-mover="1" title="Descer o grupo">↓</button>
-          <button type="button" class="btn-mini perigo" data-remover title="Excluir macroitem">✕</button>
+          <details class="pop pop-dir"><summary aria-label="Ações do macroitem {{ it.num }}" title="Ações">⋮</summary><div class="pop-lista">
+          <button type="button" data-mover="-1">Subir</button>
+          <button type="button" data-mover="1">Descer</button>
+          <button type="button" class="perigo" data-remover>Excluir macroitem</button></div></details>
         </td>
       </tr>
       {% else %}
       <tr data-item="{{ it.id }}"{% if it.titulo_id %} data-grupo="{{ it.titulo_id }}"{% endif %}>
-        <td class="ordem">{{ it.num }}</td>
+        <td class="sel"><input type="checkbox" data-sel value="{{ it.id }}" aria-label="Selecionar item {{ it.num }}"></td>
+        <td class="ordem"><span data-num>{{ it.num }}</span></td>
         <td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span>
           <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?cesta={{ cesta.id }}">{{ it.codigo }}</a></td>
         <td class="desc">{{ it.descricao }}<small class="det{% if it.base == 'SINAPI' and ctx.SINAPI and it.referencia != ctx.SINAPI|ref %} alerta" title="Preço de referência diferente da data-base do orçamento{% endif %}">{{ it.referencia }}</small></td>
         <td class="un" data-label="Un">{{ it.unidade }}</td>
         <td class="n" data-label="Quant."><input class="num" name="quantidade" inputmode="decimal" value="{{ it.quantidade|coef }}" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
-        <td class="n" data-label="Preço unit."><input class="num" name="preco" inputmode="decimal" value="{{ it.preco|num if it.preco is not none else '' }}" placeholder="informar" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="n" data-label="Valor unit."><input class="num" name="preco" inputmode="decimal" value="{{ it.preco|num if it.preco is not none else '' }}" placeholder="informar" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="n" data-label="Valor c/ BDI" data-pbdi>—</td>
         <td class="n forte" data-label="Total" data-total>—</td>
         <td class="acoes-item">
-          <button type="button" class="btn-mini" data-mover="-1" title="Subir">↑</button>
-          <button type="button" class="btn-mini" data-mover="1" title="Descer">↓</button>
-          <button type="button" class="btn-mini perigo" data-remover title="Remover">✕</button>
+          <details class="pop pop-dir"><summary aria-label="Ações do item {{ it.num }}" title="Ações">⋮</summary><div class="pop-lista">
+          <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?cesta={{ cesta.id }}">Ver {{ "insumo" if it.tipo == "I" else "composição" }}</a>
+          <button type="button" data-mover="-1">Subir</button>
+          <button type="button" data-mover="1">Descer</button>
+          <button type="button" class="perigo" data-remover>Remover</button></div></details>
         </td>
       </tr>
       {% endif %}
     {% endfor %}
     </tbody>
   </table>
-  <dl class="cesta-totais">
-    <div><dt>Total sem BDI</dt><dd data-soma>—</dd></div>
-    <div><dt>Total com BDI</dt><dd data-soma-bdi class="destaque">—</dd></div>
-  </dl>
-  <p class="nota">Preço c/ BDI arredondado a 2 casas por item, igual à planilha exportada. Quantidade e preço são salvos ao sair do campo.</p>
+  <p class="nota">Preço c/ BDI arredondado a 2 casas por item, igual à planilha exportada. Quantidade e valor unitário são salvos ao sair do campo.</p>
   {% else %}
   <p class="vazio">Orçamento vazio. Crie macroitens (ex.: <i>Pintura</i>) e inclua serviços pela busca abaixo.</p>
   {% endif %}
@@ -89,7 +109,7 @@
   </select>
   </div>
 
-  <section class="incluir">
+  <section class="incluir" id="incluir">
     <div class="incluir-barra">
       <h2>Incluir serviço</h2>
       <label>Incluir em <select id="incluir-em"></select></label>
@@ -102,11 +122,19 @@
     <div id="incluir-res"></div>
   </section>
 
-  <div class="acoes">
-    <a class="btn primario" href="{{ B }}/cesta/{{ cesta.id }}/excel">⬇ Exportar Excel</a>
-    <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/excluir" onsubmit="return confirm('Excluir o orçamento “{{ cesta.nome }}” e todos os itens?')">
-      <button class="btn perigo">Excluir orçamento</button>
-    </form>
-  </div>
+  <footer class="orc-pe">
+    <div class="orc-selecao" id="orc-selecao" hidden>
+      <b id="sel-n"></b>
+      <label>Mover para <select id="sel-destino"></select></label>
+      <button type="button" class="btn" id="sel-mover">Mover</button>
+      <button type="button" class="btn perigo" id="sel-remover">Remover</button>
+      <button type="button" class="btn" id="sel-limpar">Limpar seleção</button>
+    </div>
+    <dl class="cesta-totais">
+      <div><dt>Sem BDI</dt><dd data-soma>—</dd></div>
+      <div><dt>BDI (<span data-pct>0</span>%)</dt><dd data-valor-bdi>—</dd></div>
+      <div><dt>Total</dt><dd data-soma-bdi class="destaque">—</dd></div>
+    </dl>
+  </footer>
 </article>
 {% endblock %}
