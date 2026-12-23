@@ -130,10 +130,10 @@
 
   // ---------- calculadora de custo em função da distância (SETOP transporte: "aX + b")
   document.querySelectorAll("[data-formula]").forEach((box) => {
-    const m = box.dataset.formula.match(/([\d.,]+)\s*X\s*\+\s*([\d.,]+)/i);
+    const m = box.dataset.formula.match(/([\d.,]+)\s*X(?:\s*\+\s*([\d.,]+))?/i);
     if (!m) return box.remove();
     const n = (s) => parseFloat(s.replace(/\./g, "").replace(",", "."));
-    const [a, b] = [n(m[1]), n(m[2])];
+    const [a, b] = [n(m[1]), m[2] ? n(m[2]) : 0];
     const out = box.querySelector("[data-resultado]");
     box.querySelector("input").addEventListener("input", (e) => {
       const x = parseFloat(e.target.value);
