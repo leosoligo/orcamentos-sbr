@@ -1,17 +1,18 @@
 {% set por_hora = ("Equipamento", "Mão-de-Obra") %}
 <div class="grupos nivel-{{ nivel|default(0) }}">
 {% for nome, itens in grupos.items() %}
-  {% set ns = namespace(total=0) %}
-  {% for it in itens %}{% set ns.total = ns.total + (it.custo or 0) %}{% endfor %}
+  {% set ns = namespace(total=0, total_d=0) %}
+  {% for it in itens %}{% set ns.total = ns.total + (it.custo or 0) %}{% if dois %}{% set ns.total_d = ns.total_d + (it.custo_d or 0) %}{% endif %}{% endfor %}
   <section class="grupo">
-    <h3>{{ nome }} <span class="grupo-total">{% if nome in por_hora %}R$ {{ ns.total|num(4) }}/h{% else %}R$ {{ ns.total|num }}{% endif %}</span></h3>
+    <h3>{{ nome }} <span class="grupo-total">{% if nome in por_hora %}R$ {{ ns.total|num(4) }}/h{% elif dois %}<small>Não des.</small> R$ {{ ns.total|num }} <small>Des.</small> R$ {{ ns.total_d|num }}{% else %}R$ {{ ns.total|num }}{% endif %}</span></h3>
     {% if nome in por_hora %}<p class="nota">Valores por hora. Custo unitário da execução = custo horário ÷ produção da equipe.</p>{% endif %}
-    <table class="itens">
-      <thead><tr>
+    <table class="itens{{ ' itens-dois' if dois }}">
+      <thead>{% if dois %}<tr class="regimes"><th colspan="4"></th><th colspan="2">Não desonerado</th><th colspan="2" class="des">Desonerado</th></tr>{% endif %}<tr>
         <th>Código</th><th>Descrição</th><th>Un</th>
         <th class="n">{{ "Qtd" if nome in por_hora else "Coef." }}</th>
         <th class="n">{{ "R$/h" if nome in por_hora else "Preço unit." }}</th>
         <th class="n">{{ "Custo horário" if nome in por_hora else "Total" }}</th>
+        {% if dois %}<th class="n des">Preço unit.</th><th class="n">Total</th>{% endif %}
       </tr></thead>
       <tbody>
       {% for it in itens %}
@@ -19,7 +20,7 @@
         <tr>
           <td class="cod" data-label="">
             {% if it.comp_id %}
-              <button type="button" class="expandir" data-expand="{{ B }}/c/{{ it.comp_id }}/itens?nivel={{ (nivel|default(0)) + 1 }}" aria-expanded="false" title="Ver itens desta composição">▸</button>
+              <button type="button" class="expandir" data-expand="{{ B }}/c/{{ it.comp_id }}/itens?nivel={{ (nivel|default(0)) + 1 }}{{ "&dois=1" if dois }}" aria-expanded="false" title="Ver itens desta composição">▸</button>
               <a href="{{ B }}/c/{{ it.comp_id }}">{{ it.codigo }}</a>
             {% elif it.insumo_id %}<a href="{{ B }}/i/{{ it.insumo_id }}">{{ it.codigo }}</a>
             {% else %}{{ it.codigo }}{% endif %}
@@ -35,8 +36,10 @@
           </td>
           <td class="un" data-label="Un">{{ it.unidade }}</td>
           <td class="n" data-label="{{ 'Qtd' if nome in por_hora else 'Coef.' }}">{{ it.coeficiente|coef }}</td>
-          <td class="n" data-label="{{ 'R$/h' if nome in por_hora else 'Unit.' }}">{{ it.preco_unit|num(4 if nome in por_hora else 2) }}</td>
-          <td class="n forte" data-label="Total">{{ it.custo|num(4 if nome in por_hora else 2) }}</td>
+          <td class="n" data-label="{{ 'R$/h' if nome in por_hora else 'Unit. não des.' if dois else 'Unit.' }}">{{ it.preco_unit|num(4 if nome in por_hora else 2) }}</td>
+          <td class="n forte" data-label="{{ 'Total não des.' if dois else 'Total' }}">{{ it.custo|num(4 if nome in por_hora else 2) }}</td>
+          {% if dois %}<td class="n des" data-label="Unit. des.">{{ it.preco_d|num }}</td>
+          <td class="n forte" data-label="Total des.">{{ it.custo_d|num }}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>

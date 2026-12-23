@@ -51,6 +51,11 @@ def fmt_ref(r):
     return f"{r['base']} {regiao.title() if r['base'] == 'SETOP' else regiao} {mes} {'Des.' if r['desonerado'] else 'Não des.'}"
 
 
+def fmt_ref_mes(r):
+    """Referência sem o regime de encargos, para onde os dois preços aparecem juntos: 'SINAPI MG 11/2026'."""
+    return fmt_ref(dict(r, desonerado=1)).removesuffix(" Des.")
+
+
 def fmt_datahora(s):
     """'2026-11-27 13:40:00' -> '27/11/2026 13:40'"""
     if not s or len(s) < 16:
@@ -58,7 +63,7 @@ def fmt_datahora(s):
     return f"{s[8:10]}/{s[5:7]}/{s[:4]} {s[11:16]}"
 
 
-templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, qtd=fmt_qtd, ref=fmt_ref,
+templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, qtd=fmt_qtd, ref=fmt_ref, refmes=fmt_ref_mes,
                              jsonload=lambda s: json.loads(s) if s else {})
 
 

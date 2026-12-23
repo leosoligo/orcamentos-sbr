@@ -76,9 +76,14 @@
       <label>Categoria {{ cat.seletor(categorias, cesta.categoria_id, salvar) }}</label>
       <label>Nº da OS <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" size="10" {{ dis }} data-salvar="{{ salvar }}"></label>
       <label>BDI (%) <input name="bdi" inputmode="decimal" value="{{ cesta.bdi|num }}" size="6" {{ dis }} data-salvar="{{ salvar }}" data-bdi></label>
+      {% if ctx.SINAPI %}<form method="post" action="{{ B }}/cesta/{{ cesta.id }}/referencia"><label>Encargos
+        <select data-encargos-orc data-atual="{{ chave_ref(ctx.SINAPI) }}" data-comparar="{{ B }}/orcamento/comparar?id={{ cesta.id }}" autocomplete="off" {{ dis }}
+          title="{% if dupla %}Tipo de encargos sociais do SINAPI. Com itens lançados, abre a comparação antes de trocar os preços{% else %}Só este regime está importado para {{ ctx.SINAPI|refmes }}{% endif %}">
+          {% for r in dupla or [ctx.SINAPI] %}<option value="{{ chave_ref(r) }}" {% if r.desonerado == ctx.SINAPI.desonerado %}selected{% endif %}>{{ "Desonerado" if r.desonerado else "Não desonerado" }}</option>{% endfor %}
+        </select></label><input type="hidden" name="ref"><input type="hidden" name="modo" value="proximos"></form>{% endif %}
       <div class="orc-base"><span>Data-base</span>
         <p>{% if ctx.SINAPI %}<b>{{ ctx.SINAPI|ref }}</b>{% else %}<b class="alerta">SINAPI não importado</b>{% endif %} <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">comparar ou mudar</a>
-        {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}</small>{% endif %}</p>
+        {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}{% if ctx.SINAPI and ctx.SETOP.desonerado != ctx.SINAPI.desonerado %} · ⚠ encargos diferentes do SINAPI{% endif %}</small>{% endif %}</p>
       </div>
     </div>
     <details class="orc-obs" id="orc-obs"{% if cesta.obs %} open{% endif %}><summary>Observações</summary>

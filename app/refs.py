@@ -81,15 +81,39 @@ def interpretar(con, texto, atual=None):
 
 
 def opcoes(con):
-    """SINAPI para o seletor: [{valor: '2026-11:0', rotulo: '11/2026 · Não desonerado', ufs: [...]}], mais recente primeiro."""
-    grupos = {}
+    """SINAPI para o seletor: [{valor: '2026-11', rotulo: '11/2026', ufs: {'MG': '01', ...}}], mais recente primeiro.
+    ufs: regimes importados de cada estado (0 = não desonerado, 1 = desonerado)."""
+    meses = {}
     for r in con.execute("SELECT DISTINCT uf, mes_ano, desonerado FROM referencia WHERE base='SINAPI' "
-                         "ORDER BY mes_ano DESC, desonerado, uf"):
-        v = f"{r['mes_ano']}:{r['desonerado']}"
-        g = grupos.setdefault(v, dict(valor=v, ufs=[], rotulo=f"{r['mes_ano'][5:]}/{r['mes_ano'][:4]} · "
-                                      + ("Desonerado" if r["desonerado"] else "Não desonerado")))
-        g["ufs"].append(r["uf"])
-    return list(grupos.values())
+                         "ORDER BY mes_ano DESC, uf, desonerado"):
+        m = meses.setdefault(r["mes_ano"], dict(valor=r["mes_ano"], rotulo=f"{r['mes_ano'][5:]}/{r['mes_ano'][:4]}", ufs={}))
+        m["ufs"][r["uf"]] = m["ufs"].get(r["uf"], "") + str(int(r["desonerado"]))
+    return list(meses.values())
+
+
+def par(con, ref):
+    """(não desonerado, desonerado) do mesmo mês e estado do SINAPI, ou None se só um dos dois está importado."""
+    if not ref or ref["base"] != "SINAPI":
+        return None
+    dois = [por_chave(con, f"SINAPI:{ref['uf']}:{ref['mes_ano']}:{d}") for d in (0, 1)]
+    return tuple(dois) if all(dois) else None
+
+
+def para_consulta(con, ref):
+    """Na Consulta os dois regimes aparecem juntos: a página parte sempre do não desonerado, se houver o par."""
+    p = par(con, ref)
+    return p[0] if p else ref
+
+
+def precos(con, ref, tipo, codigos):
+    """{codigo: preço} de composições (tipo C) ou insumos (I) na referência."""
+    codigos, saida = list(codigos), {}
+    tabela, campo = ("composicao", "custo") if tipo == "C" else ("insumo", "preco")
+    for k in range(0, len(codigos), 500):
+        parte = codigos[k:k + 500]
+        saida.update((r[0], r[1]) for r in con.execute(
+            f"SELECT codigo, {campo} FROM {tabela} WHERE ref_id=? AND codigo IN ({','.join('?' * len(parte))})", (ref["id"], *parte)))
+    return saida
 
 
 def agrupadas(con):

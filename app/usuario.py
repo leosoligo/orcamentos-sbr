@@ -75,8 +75,9 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
     itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (id,)).fetchall()
     linhas, _, _ = orcamento.estruturar(cesta["bdi"], itens)
     titulos = [l for l in linhas if l.get("nivel") == "titulo"]
+    ctx = refs.contexto(con, cesta)
     return templates.TemplateResponse(request, "cesta.html", dict(
-        cesta=dict(cesta), itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
+        cesta=dict(cesta), itens=linhas, titulos=titulos, ctx=ctx, dupla=refs.par(con, ctx["SINAPI"]),
         categorias=orcamento.categorias(con), status_lista=orcamento.STATUS,
         relatorios=relatorios.RELATORIOS, tem_outros=con.execute("SELECT count(*) FROM cesta").fetchone()[0] > 1))
 

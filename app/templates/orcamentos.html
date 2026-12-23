@@ -14,7 +14,7 @@
       <label>Categoria {{ cat.seletor(categorias) }}</label>
       <label>Nº da ordem de serviço <input name="os" placeholder="Opcional"></label>
       <label>BDI (%) <input name="bdi" inputmode="decimal" placeholder="0"></label>
-      {% if ref_padrao %}<div class="orc-ref">Data-base SINAPI {{ sel.seletor(ref_padrao) }}</div>{% endif %}
+      {% if ref_padrao %}<div class="orc-ref">Data-base SINAPI {{ sel.seletor(ref_padrao, encargos=True) }}</div>{% endif %}
       <button class="btn primario">Criar e abrir</button>
     </form>
   </details>

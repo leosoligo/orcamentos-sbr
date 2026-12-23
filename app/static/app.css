@@ -334,7 +334,7 @@ code { font-size: .88em; background: var(--sup2); padding: 1px 5px; border-radiu
 
 /* ---------- referência de preços (mês/estado) e comparação */
 .ref-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: .88rem; color: var(--txt2); }
-.ref-sel { display: inline-flex; gap: 6px; }
+.ref-sel { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .ref-sel select { padding: 7px 8px; border: 1px solid var(--borda); border-radius: 8px; background: var(--sup); color: var(--txt); font: inherit; }
 .ref-linha.data-base { padding: 10px 12px; margin: 12px 0; background: var(--sup2); border-radius: 10px; }
 .ref-linha.data-base b { color: var(--txt); }
@@ -566,4 +566,22 @@ dialog .acoes { justify-content: flex-end; margin-top: 12px; }
   .rel-cab img { width: 90px; }
   .rel-abas { flex-wrap: nowrap; overflow-x: auto; }
   .rel-abas a { white-space: nowrap; }
+}
+
+/* ---------- preços com e sem desoneração lado a lado (Consulta) */
+.dois { display: inline-grid; gap: 1px; text-align: right; }
+.dois small { font-weight: 400; font-size: .72rem; color: var(--txt2); }
+.preco-linha .btn-icone { display: inline-flex; width: auto; padding: 4px 6px; border: 0; vertical-align: 1px; }
+.preco-linha .rotulo { white-space: nowrap; }
+.grupo-total { white-space: nowrap; }
+.grupo-total small { font-weight: 400; color: var(--txt2); margin-left: 8px; }
+.composicao-custo .regime { display: block; color: var(--txt2); margin: 8px 0 3px; }
+.itens .regimes th { text-align: center; padding-bottom: 0; }
+.itens .des { border-left: 1px solid var(--borda); }
+.orc-campos form { margin: 0; }
+@media (max-width: 759px) {
+  .grupo h3 { flex-wrap: wrap; }
+  .itens .des { border-left: 0; }
+  .itens-dois td[data-label="Unit. des."] { grid-column: 3; }
+  .itens-dois td[data-label="Total des."] { grid-column: 4; }
 }

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ref.html" as sel with context %}
+{% from "_precos.html" import dois_precos, precos_topo %}
 {% block title %}{{ c.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
@@ -9,7 +10,7 @@
     <span class="tag tag-{{ ref.base|lower }}">{{ ref.base }}</span>
     <span class="tag tag-tipo">Composição</span>
     <span class="cod grande">{{ c.codigo }}</span>
-    <span class="ref-info">{{ ref|ref }}</span>
+    <span class="ref-info">{{ ref|refmes if cd else ref|ref }}</span>
     {% if ref.base == "SINAPI" %}
     <form class="ref-linha" action="{{ B }}/trocar/{{ c.codigo }}" method="get" data-auto>
       <input type="hidden" name="de" value="{{ ref.id }}"><span>Ver em</span> {{ sel.seletor(ref) }}
@@ -23,11 +24,12 @@
 
   <div class="preco-linha">
     <div><span class="rotulo">Unidade</span><span class="valor">{{ c.unidade }}</span></div>
-    <div><span class="rotulo">Custo unitário</span>
+    {% if cd and (c.custo is not none or cd.custo is not none) %}{{ precos_topo("Custo", c, c.custo, cd.custo, ref.base) }}
+    {% else %}<div><span class="rotulo">Custo unitário</span>
       <span class="valor destaque">{% if c.custo is not none %}R$ {{ c.custo|num }}{% elif extra.custo_formula %}{{ extra.custo_formula }}{% elif extra.situacao %}<small>sem custo publicado</small>{% else %}—{% endif %}</span>
-    </div>
+    </div>{% endif %}
     <div class="acoes">
-      <button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>
+      {% if not cd %}<button type="button" class="btn" data-copy="{{ c.codigo }}&#9;{{ c.descricao }}&#9;{{ c.unidade }}&#9;{{ c.custo|num if c.custo is not none else extra.custo_formula or '' }}&#9;{{ ref.base }}">Copiar</button>{% endif %}
       {% if not extra.producao_formula %}
       <form method="post" action="{{ B }}/propria/copiar/{{ c.id }}" class="form-inline">
         <button class="btn" title="Cria uma composição própria editável com os mesmos itens e coeficientes">Criar própria a partir desta</button>
@@ -52,20 +54,23 @@
   </div>
   {% endif %}
 
+  {% for c, regime in [(c, "Não desonerado"), (cd, "Desonerado")] if c %}
   {% set partes = [("Mão de obra", c.custo_mo), ("Material", c.custo_mat), ("Equipamento", c.custo_equip),
                    ("Serviços" if ref.base == "SETOP" else "Terceiros", c.custo_terc), ("Outros", c.custo_outros)] %}
   {% if ref.nacional and c.custo and c.custo_mo is not none %}{% set partes = [("Mão de obra", c.custo_mo), ("Demais custos", c.custo - c.custo_mo)] %}{% endif %}
   {% set partes = partes|selectattr(1)|list %}
   {% if partes and c.custo %}
   <div class="composicao-custo">
+    {% if cd %}<small class="regime">{{ regime }}</small>{% endif %}
     <div class="barra">{% for nome, v in partes %}<span class="seg seg-{{ loop.index }}" style="width: {{ (v / c.custo * 100)|round(1) }}%" title="{{ nome }}"></span>{% endfor %}</div>
     <ul class="legenda">
       {% for nome, v in partes %}<li><i class="seg-{{ loop.index }}"></i>{{ nome }} <b>R$ {{ v|num }}</b> <small>{{ (v / c.custo * 100)|num(1) }}%</small></li>{% endfor %}
     </ul>
   </div>
   {% endif %}
+  {% endfor %}
 
-  {% if extra.pct_sp %}<p class="nota">{{ (extra.pct_sp * 100)|num }}% deste custo usa preços de São Paulo, atribuídos pelo SINAPI a insumos sem preço em {{ ref.uf }}.</p>{% endif %}
+  {% if extra.pct_sp or extra_d.pct_sp %}<p class="nota">{{ ((extra.pct_sp or 0) * 100)|num }}%{% if cd and extra_d.pct_sp != extra.pct_sp %} (ou {{ ((extra_d.pct_sp or 0) * 100)|num }}% no desonerado){% endif %} deste custo usa preços de São Paulo, atribuídos pelo SINAPI a insumos sem preço em {{ ref.uf }}.</p>{% endif %}
 
   {% if ref.base == "SETOP" and (c.producao or extra.producao_formula) %}
   <dl class="setop-dados">
@@ -97,7 +102,7 @@
     <span class="res-desc">{{ p.descricao }}</span>
     <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>
     <span class="res-un">{{ p.unidade }}</span>
-    <span class="res-preco">{% if p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
+    <span class="res-preco">{% if cd and p.custo is not none %}{{ dois_precos(p.custo, p.custo_d) }}{% elif p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
   </a></li>
   {% endfor %}
 </ul>

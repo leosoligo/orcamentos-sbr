@@ -571,22 +571,42 @@
   });
 })();
 
-// ---------- seletor de referência SINAPI (mês/regime + estado), ver _ref.html
+// ---------- seletor de referência SINAPI (mês + estado e, no orçamento, encargos), ver _ref.html
 (() => {
   // na captura: o campo oculto já está certo quando o formulário reage à mudança
   document.addEventListener("change", (e) => {
     const s = e.target.closest?.("[data-ref-sel]");
     if (!s) return;
     const mes = s.querySelector("[data-mes]"), uf = s.querySelector("[data-uf]"), campo = s.querySelector("[data-ref]");
+    const enc = s.querySelector("[data-encargos]");
+    const ufs = Object.fromEntries(mes.selectedOptions[0].dataset.ufs.split(",").map((x) => x.split(":")));
     if (e.target === mes) {
-      const ufs = mes.selectedOptions[0].dataset.ufs.split(","), antes = s.dataset.escolhido || uf.value;
+      const antes = s.dataset.escolhido || uf.value;
       s.dataset.escolhido = antes;  // lembra o estado ao passar por um mês que só tem outro
-      uf.innerHTML = ufs.map((u) => `<option>${u}</option>`).join("");
-      uf.value = ufs.includes(antes) ? antes : ufs.includes("MG") ? "MG" : ufs[0];
-    } else s.dataset.escolhido = uf.value;
-    const [m, des] = mes.value.split(":"), chave = `SINAPI:${uf.value}:${m}:${des}`;
+      uf.innerHTML = Object.keys(ufs).map((u) => `<option>${u}</option>`).join("");
+      uf.value = ufs[antes] ? antes : ufs.MG ? "MG" : Object.keys(ufs)[0];
+    } else if (e.target === uf) s.dataset.escolhido = uf.value;
+    const regimes = ufs[uf.value];
+    let des = regimes[0];
+    if (enc) {
+      if (e.target === enc) s.dataset.encargos = enc.value;
+      const antes = s.dataset.encargos || enc.value;
+      if (enc.value) s.dataset.encargos = antes;
+      des = antes && regimes.includes(antes) ? antes : regimes[0];
+      enc.innerHTML = [...regimes].map((d) => `<option value="${d}">${d === "1" ? "Desonerado" : "Não desonerado"}</option>`).join("");
+      enc.value = des;
+    }
+    const chave = `SINAPI:${uf.value}:${mes.value}:${des}`;
     campo.value = chave === s.dataset.padrao ? "" : chave;
     const f = s.closest("form[data-auto]");
     if (f) f.submit();
   }, true);
+  // encargos no cabeçalho do orçamento: vazio troca direto; com itens, passa pela comparação (os preços são congelados)
+  const sel = document.querySelector("[data-encargos-orc]");
+  if (sel) sel.addEventListener("change", () => {
+    const f = sel.form, chave = sel.value;
+    sel.value = sel.dataset.atual;  // ao voltar da comparação, mostra o que está valendo
+    if (!document.querySelector("#cesta-tabela tr[data-item]:not([data-titulo])")) { f.elements.ref.value = chave; f.submit(); }
+    else location.href = `${sel.dataset.comparar}&ref=${encodeURIComponent(chave)}`;
+  });
 })();

@@ -9,7 +9,7 @@
   <h1>Comparar preços</h1>
   <form class="ref-linha" action="{{ B }}/orcamento/comparar" method="get" data-auto>
     <input type="hidden" name="id" value="{{ cesta.id }}">
-    <span>Comparar com o SINAPI</span> {{ r.seletor(nova) }}
+    <span>Comparar com o SINAPI</span> {{ r.seletor(nova, encargos=True) }}
     <noscript><button class="btn">Comparar</button></noscript>
   </form>
   <dl class="cmp-resumo">

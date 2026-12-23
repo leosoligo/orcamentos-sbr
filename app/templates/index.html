@@ -19,7 +19,7 @@
       <label class="chip"><input type="radio" name="tipo" value="{{ v }}" {% if tipo == v %}checked{% endif %}><span>{{ rotulo }}</span></label>
       {% endfor %}
     </div>
-    {% if ref_sinapi or ref_padrao %}<div class="ref-linha"><span>Preços SINAPI</span> {{ sel.seletor(ref_sinapi, ref_padrao) }}</div>{% endif %}
+    {% if ref_sinapi or ref_padrao %}<div class="ref-linha"><span>SINAPI</span> {{ sel.seletor(ref_sinapi, ref_padrao) }}</div>{% endif %}
     <details class="mais-filtros" {% if classe or unidade %}open{% endif %}>
       <summary>Mais filtros</summary>
       <div class="grade-filtros">

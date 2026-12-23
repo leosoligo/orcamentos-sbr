@@ -468,3 +468,13 @@ mostra essa diferença, nunca a esconde.
 - Corrigido: o SDK do MCP escondia as mensagens de erro das ferramentas (ex.: categoria inexistente).
 - Verificação: 6 orçamentos e Excel idênticos antes e depois; diferença dos insumos de até 0,1% nos orçamentos reais; amostra de
   9.000 composições oficiais aberta (uma difere no 1º nível, por R$ 0,03).
+
+## 16. Encargos: os dois preços na Consulta, escolha no orçamento (implementada)
+
+- **Consulta** (busca, composição, insumo): o seletor tem só mês e estado. Os preços não desonerado e desonerado aparecem
+  lado a lado, também nos itens da analítica. A página parte sempre do não desonerado (`refs.para_consulta`, `refs.par`).
+- Mês com um só regime importado (SINAPI 01/2024 e SETOP): mostra só esse preço, com o regime indicado.
+- **Orçamento**: campo "Encargos" ao criar, no cabeçalho e em "comparar ou mudar". Sem itens, a troca é direta; com itens,
+  abre a comparação antes, porque os preços são congelados. Só aparecem os regimes importados para o mês e o estado.
+- Composição própria e referência padrão também têm "Encargos", porque alimentam os orçamentos.
+- As chaves (`SINAPI:MG:2026-11:0`) não mudaram: orçamentos salvos, links e MCP continuam iguais.

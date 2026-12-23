@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ref.html" as sel with context %}
+{% from "_precos.html" import dois_precos, precos_topo %}
 {% block title %}{{ i.codigo }} · {{ ref.base }}{% endblock %}
 {% block conteudo %}
 <a href="javascript:history.back()" class="voltar">‹ Voltar</a>
@@ -9,7 +10,7 @@
     <span class="tag tag-{{ ref.base|lower }}">{{ ref.base }}</span>
     <span class="tag tag-tipo">Insumo</span>
     <span class="cod grande">{{ i.codigo }}</span>
-    <span class="ref-info">{{ ref|ref }}</span>
+    <span class="ref-info">{{ ref|refmes if id_d else ref|ref }}</span>
     {% if ref.base == "SINAPI" %}
     <form class="ref-linha" action="{{ B }}/trocar/{{ i.codigo }}" method="get" data-auto>
       <input type="hidden" name="de" value="{{ ref.id }}"><span>Ver em</span> {{ sel.seletor(ref) }}
@@ -22,9 +23,10 @@
   <p class="caminho">{{ i.classe or "" }}{% if i.origem %} · {{ i.origem|title }}{% endif %}</p>
   <div class="preco-linha">
     <div><span class="rotulo">Unidade</span><span class="valor">{{ i.unidade }}</span></div>
-    <div><span class="rotulo">Preço</span><span class="valor destaque">{% if i.preco is not none %}R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}{% else %}<small>sem preço em {{ ref.uf }}</small>{% endif %}</span></div>
+    {% if id_d and (i.preco is not none or id_d.preco is not none) %}{{ precos_topo("Preço", i, i.preco, id_d.preco, ref.base) }}
+    {% else %}<div><span class="rotulo">Preço</span><span class="valor destaque">{% if i.preco is not none %}R$ {{ i.preco|num(2 if ref.base == "SINAPI" else 4) }}{% else %}<small>sem preço em {{ ref.uf }}</small>{% endif %}</span></div>{% endif %}
     <div class="acoes">
-      <button type="button" class="btn" data-copy="{{ i.codigo }}&#9;{{ i.descricao }}&#9;{{ i.unidade }}&#9;{{ i.preco|num }}&#9;{{ ref.base }}">Copiar</button>
+      {% if not id_d %}<button type="button" class="btn" data-copy="{{ i.codigo }}&#9;{{ i.descricao }}&#9;{{ i.unidade }}&#9;{{ i.preco|num }}&#9;{{ ref.base }}">Copiar</button>{% endif %}
       <button type="button" class="btn estrela" data-favorito="I:{{ i.id }}" aria-pressed="{{ 'true' if favorito else 'false' }}" title="Favorito">★</button>
     </div>
   </div>
@@ -34,7 +36,7 @@
 {% if familia|length > 1 %}
 <h2>Família de insumos</h2>
 <table class="itens">
-  <thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Coef. repr.</th><th class="n">Preço</th><th>Categoria</th></tr></thead>
+  <thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Coef. repr.</th>{% if id_d %}<th class="n">Não desonerado</th><th class="n">Desonerado</th>{% else %}<th class="n">Preço</th>{% endif %}<th>Categoria</th></tr></thead>
   <tbody>
   {% for f in familia %}
     <tr {% if f.representado == i.codigo %}class="atual"{% endif %}>
@@ -42,7 +44,7 @@
       <td class="desc">{{ f.descricao }}</td>
       <td class="un" data-label="Un">{{ f.unidade }}</td>
       <td class="n" data-label="Coef.">{{ f.coeficiente|coef }}</td>
-      <td class="n" data-label="Preço">{{ f.preco|num }}</td>
+      <td class="n" data-label="{{ 'Não des.' if id_d else 'Preço' }}">{{ f.preco|num }}</td>{% if id_d %}<td class="n" data-label="Des.">{{ f.preco_d|num }}</td>{% endif %}
       <td data-label="">{{ f.categoria|title }}</td>
     </tr>
   {% endfor %}
@@ -59,7 +61,7 @@
     <span class="res-desc">{{ p.descricao }}</span>
     <span class="res-classe">coef. {{ p.coeficiente|coef }}</span>
     <span class="res-un">{{ p.unidade }}</span>
-    <span class="res-preco">{% if p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
+    <span class="res-preco">{% if id_d and p.custo is not none %}{{ dois_precos(p.custo, p.custo_d) }}{% elif p.custo is not none %}R$ {{ p.custo|num }}{% endif %}</span>
   </a></li>
   {% endfor %}
 </ul>

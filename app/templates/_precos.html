@@ -1,0 +1,13 @@
+{# Preços com e sem desoneração, lado a lado (Consulta) #}
+{% macro dois_precos(nd, d) %}<span class="dois"><span><small>Não des.</small> {{ ("R$ " ~ nd|num) if nd is not none else "—" }}</span><span><small>Des.</small> {{ ("R$ " ~ d|num) if d is not none else "—" }}</span></span>{% endmacro %}
+
+{# blocos de preço do cabeçalho do item, cada um com seu botão de copiar #}
+{% macro precos_topo(rotulo, item, nd, d, base) %}
+{% for nome, v in [("Não desonerado", nd), ("Desonerado", d)] %}
+<div><span class="rotulo">{{ rotulo }} · {{ nome }}</span>
+  <span class="valor destaque">{% if v is not none %}R$ {{ v|num }}{% else %}<small>sem preço publicado</small>{% endif %}</span>
+  {% if v is not none %}<button type="button" class="btn-icone" title="Copiar com o preço {{ nome|lower }}" data-copy="{{ item.codigo }}&#9;{{ item.descricao }}&#9;{{ item.unidade }}&#9;{{ v|num }}&#9;{{ base }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg><span class="sr">Copiar</span></button>{% endif %}
+</div>
+{% endfor %}
+{% endmacro %}

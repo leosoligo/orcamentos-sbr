@@ -19,7 +19,7 @@
   </div>
 
   <form class="ref-linha" action="{{ B }}/propria/{{ comp.id }}" method="get" data-auto>
-    <span>Custo calculado com o SINAPI</span> {{ sel.seletor(ref_sinapi) }}
+    <span>Custo calculado com o SINAPI</span> {{ sel.seletor(ref_sinapi, encargos=True) }}
     <small>Num orçamento, vale a data-base dele.</small>
   </form>
 
