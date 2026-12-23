@@ -3,53 +3,86 @@
 {% block title %}{{ cesta.nome }} · Orçamento{% endblock %}
 {% block largura %}larga{% endblock %}
 {% block barra %}
+{% set fin = cesta.finalizado_em %}
 <nav class="barra-orc" aria-label="Ações do orçamento">
   <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Exibir</summary>
     <div class="pop-lista">
       <button type="button" data-acao="recolher">Recolher macroitens</button>
       <button type="button" data-acao="expandir">Expandir macroitens</button>
+      <button type="button" data-acao="peso" aria-pressed="false">Mostrar coluna de peso</button>
       <button type="button" data-acao="obs">Observações</button>
+      <hr>
+      <a href="{{ B }}/orcamento/relatorio?id={{ cesta.id }}&r=insumos">Lista de insumos</a>
+      <a href="{{ B }}/orcamento/relatorio?id={{ cesta.id }}&r=composicoes">Lista de composições</a>
     </div></details>
   <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4"/></svg>Editar</summary>
     <div class="pop-lista">
+      {% if fin %}
+      <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/finalizar"><button name="reabrir" value="1">Reabrir para edição</button></form>
+      {% else %}
       <button type="button" data-acao="incluir">Incluir serviço</button>
       <button type="button" data-acao="macro">Novo macroitem</button>
       <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">Mudar data-base</a>
+      <hr>
+      <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/finalizar" data-confirmar="Finalizar “{{ cesta.nome }}”? A edição fica bloqueada até você reabrir."><button>Finalizar e bloquear edição</button></form>
       <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/excluir" data-confirmar="Excluir o orçamento “{{ cesta.nome }}” e todos os itens?"><button class="perigo">Excluir orçamento</button></form>
+      {% endif %}
     </div></details>
   <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.2L3.5 17.4a2.2 2.2 0 0 0 3.1 3.1l5.7-5.7a4 4 0 0 0 5.2-5.3l-2.6 2.6-2.9-2.9 2.5-2.7Z"/></svg>Ferramentas</summary>
     <div class="pop-lista">
       <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/duplicar"><button>Copiar orçamento</button></form>
+      {% if tem_outros and not fin %}<a href="{{ B }}/orcamento/importar?id={{ cesta.id }}">Importar itens de outro orçamento</a>{% endif %}
       <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">Comparar preços</a>
     </div></details>
   <details class="pop"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg>Relatórios</summary>
     <div class="pop-lista">
+      {% for r in ("resumo", "analitico", "abc_servicos", "abc_insumos") %}<a href="{{ B }}/orcamento/relatorio?id={{ cesta.id }}&r={{ r }}">{{ relatorios[r][0] }}</a>
+      {% endfor %}<hr>
       <a href="{{ B }}/cesta/{{ cesta.id }}/excel">Orçamento em Excel</a>
+      <button type="button" data-acao="excel">Excel com vários relatórios…</button>
     </div></details>
-  <button type="button" class="btn primario" data-acao="incluir">+ Incluir serviço</button>
+  {% if not fin %}<button type="button" class="btn primario" data-acao="incluir">+ Incluir serviço</button>{% endif %}
 </nav>
+<dialog id="excel-rel" class="cartao" aria-labelledby="excel-tit">
+  <form method="get" action="{{ B }}/cesta/{{ cesta.id }}/excel">
+    <h2 id="excel-tit">Excel com vários relatórios</h2>
+    <p class="nota">Cada relatório marcado vira uma aba do mesmo arquivo.</p>
+    <label><input type="checkbox" name="partes" value="sintetico" checked> <span>Orçamento sintético<small>Com fórmulas, como hoje</small></span></label>
+    {% for k, r in relatorios.items() %}<label><input type="checkbox" name="partes" value="{{ k }}"> <span>{{ r[0] }}<small>{{ r[1] }}</small></span></label>
+    {% endfor %}
+    <label class="separado"><input type="checkbox" name="peso" value="1"> <span>Coluna de peso<small>Participação de cada item no total, no sintético</small></span></label>
+    <div class="acoes"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn primario">Baixar</button></div>
+  </form>
+</dialog>
 {% endblock %}
 {% block conteudo %}
+{% set fin = cesta.finalizado_em %}{% set dis = "disabled" if fin else "" %}
 {% set salvar = B ~ "/cesta/" ~ cesta.id ~ "/editar" %}
-<article id="cesta" data-id="{{ cesta.id }}">
+<article id="cesta" data-id="{{ cesta.id }}"{% if fin %} data-finalizado{% endif %}>
+  {% if fin %}
+  <div class="faixa">🔒 <b>Finalizado em {{ fin|datahora }}.</b> Itens, preços, BDI e dados estão bloqueados; status e categoria não.
+    <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/finalizar"><button class="btn" name="reabrir" value="1">Reabrir para edição</button></form></div>
+  {% elif request.query_params.importados %}
+  <p class="faixa">{{ request.query_params.importados }} item(ns) importado(s).{% if request.query_params.mantidos not in (None, "0") %} {{ request.query_params.mantidos }} mantiveram o preço do outro orçamento: editados à mão, sem preço ou inexistentes nesta data-base. Confira os itens com referência em vermelho.{% endif %}</p>
+  {% endif %}
   <div class="orc-cab">
     <a href="{{ B }}/" class="voltar">← Orçamentos</a>
-    <input class="cesta-nome" name="nome" value="{{ cesta.nome }}" aria-label="Nome do orçamento" data-salvar="{{ salvar }}">
+    <input class="cesta-nome" name="nome" value="{{ cesta.nome }}" aria-label="Nome do orçamento" {{ dis }} data-salvar="{{ salvar }}">
     <div class="orc-campos">
       <label>Status
         <select name="status" data-salvar="{{ salvar }}">
           {% for s in status_lista %}<option {% if s == cesta.status %}selected{% endif %}>{{ s }}</option>{% endfor %}
         </select></label>
       <label>Categoria {{ cat.seletor(categorias, cesta.categoria_id, salvar) }}</label>
-      <label>Nº da OS <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" size="10" data-salvar="{{ salvar }}"></label>
-      <label>BDI (%) <input name="bdi" inputmode="decimal" value="{{ cesta.bdi|num }}" size="6" data-salvar="{{ salvar }}" data-bdi></label>
+      <label>Nº da OS <input name="os" value="{{ cesta.os }}" placeholder="Ex.: 123/2026" size="10" {{ dis }} data-salvar="{{ salvar }}"></label>
+      <label>BDI (%) <input name="bdi" inputmode="decimal" value="{{ cesta.bdi|num }}" size="6" {{ dis }} data-salvar="{{ salvar }}" data-bdi></label>
       <div class="orc-base"><span>Data-base</span>
         <p>{% if ctx.SINAPI %}<b>{{ ctx.SINAPI|ref }}</b>{% else %}<b class="alerta">SINAPI não importado</b>{% endif %} <a href="{{ B }}/orcamento/comparar?id={{ cesta.id }}">comparar ou mudar</a>
         {% if ctx.SETOP %}<small>{{ ctx.SETOP|ref }}{% if ctx.SINAPI and ctx.SETOP.mes_ano != ctx.SINAPI.mes_ano %} · ⚠ mês diferente do SINAPI{% endif %}</small>{% endif %}</p>
       </div>
     </div>
     <details class="orc-obs" id="orc-obs"{% if cesta.obs %} open{% endif %}><summary>Observações</summary>
-      <textarea name="obs" rows="2" aria-label="Observações" placeholder="Opcional" data-salvar="{{ salvar }}">{{ cesta.obs }}</textarea>
+      <textarea name="obs" rows="2" aria-label="Observações" placeholder="Opcional" {{ dis }} data-salvar="{{ salvar }}">{{ cesta.obs }}</textarea>
     </details>
   </div>
 
@@ -58,7 +91,7 @@
   <table class="itens cesta-itens orc-itens">
     <thead><tr>
       <th class="sel"><input type="checkbox" data-sel-todos aria-label="Selecionar todos os itens"></th><th>Item</th><th>Código</th><th>Descrição</th><th>Un</th>
-      <th class="n">Quant.</th><th class="n">Valor unit.</th><th class="n">Valor c/ BDI</th><th class="n">Total</th><th></th>
+      <th class="n">Quant.</th><th class="n">Valor unit.</th><th class="n">Valor c/ BDI</th><th class="n">Total</th><th class="n peso">Peso</th><th></th>
     </tr></thead>
     <tbody>
     {% for it in itens %}
@@ -66,8 +99,9 @@
       <tr class="macro" data-item="{{ it.id }}" data-titulo>
         <td class="sel"><input type="checkbox" data-sel-grupo aria-label="Selecionar os itens de {{ it.descricao }}"></td>
         <td class="ordem"><button type="button" class="dobrar" data-dobrar aria-expanded="true" title="Recolher ou expandir">▾</button> <span data-num>{{ it.num }}</span></td>
-        <td class="macro-desc" colspan="6"><input class="macro-nome" name="descricao" value="{{ it.descricao }}" aria-label="Nome do macroitem" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="macro-desc" colspan="6"><input class="macro-nome" name="descricao" value="{{ it.descricao }}" aria-label="Nome do macroitem" {{ dis }} data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
         <td class="n forte" data-subtotal title="Subtotal com BDI">—</td>
+        <td class="n peso forte" data-peso>—</td>
         <td class="acoes-item">
           <details class="pop pop-dir"><summary aria-label="Ações do macroitem {{ it.num }}" title="Ações">⋮</summary><div class="pop-lista">
           <button type="button" data-mover="-1">Subir</button>
@@ -83,10 +117,11 @@
           <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?cesta={{ cesta.id }}">{{ it.codigo }}</a></td>
         <td class="desc">{{ it.descricao }}<small class="det{% if it.base == 'SINAPI' and ctx.SINAPI and it.referencia != ctx.SINAPI|ref %} alerta" title="Preço de referência diferente da data-base do orçamento{% endif %}">{{ it.referencia }}</small></td>
         <td class="un" data-label="Un">{{ it.unidade }}</td>
-        <td class="n" data-label="Quant."><input class="num" name="quantidade" inputmode="decimal" value="{{ it.quantidade|coef }}" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
-        <td class="n" data-label="Valor unit."><input class="num" name="preco" inputmode="decimal" value="{{ it.preco|num if it.preco is not none else '' }}" placeholder="informar" data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="n" data-label="Quant."><input class="num" name="quantidade" inputmode="decimal" value="{{ it.quantidade|coef }}" {{ dis }} data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
+        <td class="n" data-label="Valor unit."><input class="num" name="preco" inputmode="decimal" value="{{ it.preco|num if it.preco is not none else '' }}" placeholder="informar" {{ dis }} data-salvar="{{ B }}/cesta/item/{{ it.id }}"></td>
         <td class="n" data-label="Valor c/ BDI" data-pbdi>—</td>
         <td class="n forte" data-label="Total" data-total>—</td>
+        <td class="n peso" data-label="Peso" data-peso>—</td>
         <td class="acoes-item">
           <details class="pop pop-dir"><summary aria-label="Ações do item {{ it.num }}" title="Ações">⋮</summary><div class="pop-lista">
           <a href="{{ B }}/abrir/{{ it.base }}/{{ it.codigo }}?cesta={{ cesta.id }}">Ver {{ "insumo" if it.tipo == "I" else "composição" }}</a>
@@ -99,9 +134,9 @@
     {% endfor %}
     </tbody>
   </table>
-  <p class="nota">Preço c/ BDI arredondado a 2 casas por item, igual à planilha exportada. Quantidade e valor unitário são salvos ao sair do campo.</p>
+  <p class="nota">Preço c/ BDI arredondado a 2 casas por item, igual à planilha exportada. {% if not fin %}Quantidade e valor unitário são salvos ao sair do campo.{% endif %}</p>
   {% else %}
-  <p class="vazio">Orçamento vazio. Crie macroitens (ex.: <i>Pintura</i>) e inclua serviços pela busca abaixo.</p>
+  <p class="vazio">Orçamento vazio. Crie macroitens (ex.: <i>Pintura</i>) e inclua serviços pela busca abaixo{% if tem_outros and not fin %}, ou <a href="{{ B }}/orcamento/importar?id={{ cesta.id }}">traga itens de outro orçamento</a>{% endif %}.</p>
   {% endif %}
   <select id="incluir-em-opcoes" hidden>
     <option value="">Fim do orçamento</option>

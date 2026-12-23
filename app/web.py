@@ -37,6 +37,14 @@ def fmt_coef(v):
     return s.replace(".", ",")
 
 
+def fmt_qtd(v):
+    """Quantidade com 2 a 4 casas (os insumos somados têm muitas)."""
+    if v and abs(v) < .01:
+        return fmt_num(v, 6).rstrip("0")
+    s = fmt_num(v, 4)
+    return s[:-2] if s.endswith("00") else s.rstrip("0") if s else s
+
+
 def fmt_ref(r):
     mes = r["mes_ano"][5:] + "/" + r["mes_ano"][:4]
     regiao = r["regiao"] if r["base"] == "SETOP" else r["uf"]
@@ -50,7 +58,7 @@ def fmt_datahora(s):
     return f"{s[8:10]}/{s[5:7]}/{s[:4]} {s[11:16]}"
 
 
-templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, ref=fmt_ref,
+templates.env.filters.update(datahora=fmt_datahora, num=fmt_num, coef=fmt_coef, qtd=fmt_qtd, ref=fmt_ref,
                              jsonload=lambda s: json.loads(s) if s else {})
 
 

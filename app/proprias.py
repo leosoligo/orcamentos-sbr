@@ -205,6 +205,29 @@ def _br(v, casas=2):
     return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def coeficientes(base, c, itens):
+    """Coeficientes por unidade da composição oficial `c`. SETOP: equipamento e mão de obra são por hora (÷ produção da equipe),
+    com a hora improdutiva do equipamento e o FIC/FIT embutidos, para o custo bater com o oficial.
+    Retorna (coeficientes, por_hora); coeficientes=None quando a produção é variável."""
+    ex = json.loads(c["extra"]) if c["extra"] else {}
+    por_hora = base == "SETOP" and any(_grupo(i["grupo"]) in _POR_HORA for i in itens)
+    if por_hora and not c["producao"]:
+        if ex.get("producao_formula"):
+            return None, True
+        por_hora = False  # sem produção informada: os coeficientes já são por unidade
+    fator_hora = (1 + (ex.get("fic") or 0) + (ex.get("fit") or 0)) / c["producao"] if por_hora else 1.0
+    coefs = []
+    for i in itens:
+        coef = i["coeficiente"] or 0.0
+        if por_hora and _grupo(i["grupo"]) in _POR_HORA:
+            ie = json.loads(i["extra"]) if i["extra"] else {}
+            if ie.get("ut_prod") is not None and i["preco_unit"]:
+                coef *= ie["ut_prod"] + (ie.get("ut_improd") or 0) * (ie.get("vl_hr_improd") or 0) / i["preco_unit"]
+            coef = coef * fator_hora if c["custo_horario"] else 0.0
+        coefs.append(coef)
+    return coefs, por_hora
+
+
 def copiar_oficial(con, composicao_id):
     """Cria uma composição própria editável com os itens e coeficientes de uma composição SINAPI/SETOP.
 
@@ -218,18 +241,14 @@ def copiar_oficial(con, composicao_id):
     ex = json.loads(c["extra"]) if c["extra"] else {}
     itens = con.execute("""SELECT * FROM comp_item WHERE composicao_id=(SELECT id FROM composicao WHERE ref_id=? AND codigo=?)
                            ORDER BY ordem""", (c["catalogo_id"], c["codigo"])).fetchall()
-    por_hora = c["base"] == "SETOP" and any(_grupo(i["grupo"]) in _POR_HORA for i in itens)
-    if por_hora and not c["producao"]:
-        if ex.get("producao_formula"):
-            return None, (f"{c['codigo']}: a produção da equipe é variável ({ex['producao_formula']}); "
-                          "crie a composição própria manualmente com os coeficientes desejados")
-        por_hora = False  # sem produção informada: os coeficientes já são por unidade
+    coefs, por_hora = coeficientes(c["base"], c, itens)
+    if coefs is None:
+        return None, (f"{c['codigo']}: a produção da equipe é variável ({ex['producao_formula']}); "
+                      "crie a composição própria manualmente com os coeficientes desejados")
     notas = [f"Baseada em {c['base']} {c['codigo']} ({fmt_ref(c)})"
              + (f", custo oficial R$ {_br(c['custo'])}" if c["custo"] is not None else "") + "."]
-    fator_hora = 1.0
     if por_hora:
         fic = (ex.get("fic") or 0) + (ex.get("fit") or 0)
-        fator_hora = (1 + fic) / c["producao"]
         notas.append(f"Equipamento e mão de obra: coeficiente por hora ÷ produção da equipe ({_br(c['producao'], 4)} "
                      f"{c['unidade']}/h)" + (f", com FIC/FIT de {_br(fic * 100, 3)}%" if fic else "")
                      + "; hora improdutiva do equipamento embutida no coeficiente.")
@@ -239,13 +258,7 @@ def copiar_oficial(con, composicao_id):
     cur = con.execute("INSERT INTO comp_propria (codigo, descricao, unidade, obs) VALUES (?,?,?,?)",
                       (codigo, c["descricao"], c["unidade"], " ".join(notas)))
     novo = cur.lastrowid
-    for k, i in enumerate(itens, 1):
-        coef = i["coeficiente"] or 0.0
-        if por_hora and _grupo(i["grupo"]) in _POR_HORA:
-            ie = json.loads(i["extra"]) if i["extra"] else {}
-            if ie.get("ut_prod") is not None and i["preco_unit"]:
-                coef *= ie["ut_prod"] + (ie.get("ut_improd") or 0) * (ie.get("vl_hr_improd") or 0) / i["preco_unit"]
-            coef = coef * fator_hora if c["custo_horario"] else 0.0
+    for k, (i, coef) in enumerate(zip(itens, coefs), 1):
         con.execute("""INSERT INTO comp_propria_item (comp_id, ordem, base, tipo, codigo, descricao, unidade, coeficiente)
                        VALUES (?,?,?,?,?,?,?,?)""",
                     (novo, k, c["base"], "C" if i["tipo_item"] == "COMPOSICAO" else "I", i["codigo"], i["descricao"],

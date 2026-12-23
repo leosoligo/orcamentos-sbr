@@ -240,6 +240,10 @@
       const por = (sel, txt) => { cesta.querySelector(sel).textContent = txt; };
       por("[data-soma]", "R$ " + brl(soma)); por("[data-soma-bdi]", "R$ " + brl(somaBdi));
       por("[data-valor-bdi]", "R$ " + brl(somaBdi - soma));
+      cesta.querySelectorAll("#cesta-tabela tr[data-item]").forEach((tr) => {
+        const v = lerNum(tr.querySelector("[data-subtotal], [data-total]").textContent.replace("R$", ""));
+        tr.querySelector("[data-peso]").textContent = somaBdi && !isNaN(v) ? brl(v / somaBdi * 100) + "%" : "—";
+      });
       por("[data-pct]", (bdi * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
     };
     // macroitens recolhidos: lembrados por orçamento nesta sessão
@@ -308,7 +312,7 @@
       try {
         await post(i.dataset.salvar, { [i.name]: i.value }); toast("Salvo");
         if (i.classList.contains("macro-nome")) await atualizar();
-      } catch { toast("Erro ao salvar"); }
+      } catch (err) { toast(err.aviso || "Erro ao salvar", err.aviso ? 5000 : 1600); }
     });
     cesta.addEventListener("click", async (e) => {
       const add = e.target.closest("[data-orc-add]");
@@ -354,7 +358,7 @@
           const m = cesta.querySelector(`tr[data-item="${id}"] details.pop`);
           if (m) { m.open = true; m.querySelector(`[data-mover="${b.dataset.mover}"]`).focus(); }
         }
-      } catch { toast("Erro — tente novamente"); }
+      } catch (err) { toast(err.aviso || "Erro — tente novamente", err.aviso ? 5000 : 1600); }
     });
     document.getElementById("sel-limpar").addEventListener("click", () => { marcados().forEach((i) => { i.checked = false; }); contarSel(); });
     document.getElementById("sel-mover").addEventListener("click", async () => {
@@ -372,10 +376,28 @@
       try { const r = await post(`${B}/cesta/${cid}/itens/remover`, { ids: ids.join(",") }); await atualizar(); toast(r.n === 1 ? "1 item removido" : `${r.n} itens removidos`); }
       catch { toast("Erro ao remover"); }
     });
+    // coluna de peso (preferência deste aparelho) e Excel com vários relatórios
+    const btPeso = document.querySelector('[data-acao="peso"]');
+    const mostrarPeso = (sim) => {
+      cesta.classList.toggle("com-peso", sim); btPeso.setAttribute("aria-pressed", sim);
+      btPeso.textContent = sim ? "Ocultar coluna de peso" : "Mostrar coluna de peso";
+      try { localStorage.setItem("coluna-peso", sim ? "1" : ""); } catch (e) {}
+    };
+    let peso = ""; try { peso = localStorage.getItem("coluna-peso"); } catch (e) {}
+    mostrarPeso(!!peso);
+    const dlg = document.getElementById("excel-rel");
+    dlg.querySelector("[data-fechar]").addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.querySelector("form").addEventListener("submit", (e) => {
+      if (!dlg.querySelector('[name="partes"]:checked')) { e.preventDefault(); toast("Marque pelo menos um relatório", 3000); return; }
+      setTimeout(() => dlg.close(), 0);
+    });
     // barra de ações
     document.querySelector(".barra-orc").addEventListener("click", (e) => {
       const acao = e.target.closest("[data-acao]")?.dataset.acao;
-      if (acao === "recolher" || acao === "expandir") {
+      if (acao === "peso") mostrarPeso(!cesta.classList.contains("com-peso"));
+      else if (acao === "excel") dlg.showModal();
+      else if (acao === "recolher" || acao === "expandir") {
         dobrados = new Set(acao === "recolher" ? [...cesta.querySelectorAll("tr[data-titulo]")].map((t) => t.dataset.item) : []);
         dobrar();
       } else if (acao === "obs") {
@@ -407,6 +429,28 @@
     opcoes(); opcoesDestino();
     recalcular(); dobrar(); contarSel();
   }
+})();
+
+// ---------- importar itens de outro orçamento: marcar por grupo
+(() => {
+  const f = document.getElementById("imp-itens");
+  if (!f) return;
+  const itens = [...f.querySelectorAll('[name="itens"]')];
+  const contar = () => {
+    const n = itens.filter((i) => i.checked).length;
+    document.getElementById("imp-n").textContent = n ? `${n} ${n === 1 ? "item marcado" : "itens marcados"}` : "Nenhum item marcado";
+    const marcar = (cx, l) => { const m = l.filter((i) => i.checked).length; cx.checked = m > 0 && m === l.length; cx.indeterminate = m > 0 && m < l.length; };
+    marcar(f.querySelector("[data-imp-todos]"), itens);
+    f.querySelectorAll("[data-imp-grupo]").forEach((g) => marcar(g, itens.filter((i) => i.dataset.grupoDe === g.dataset.impGrupo)));
+  };
+  f.addEventListener("change", (e) => {
+    const t = e.target, g = t.dataset.impGrupo;
+    if (t.matches("[data-imp-todos]")) itens.forEach((i) => { i.checked = t.checked; });
+    else if (g) itens.filter((i) => i.dataset.grupoDe === g).forEach((i) => { i.checked = t.checked; });
+    contar();
+  });
+  f.addEventListener("submit", (e) => { if (!itens.some((i) => i.checked)) { e.preventDefault(); toast("Marque os itens que quer trazer", 3000); } });
+  contar();
 })();
 
 // ---------- menu lateral: recolher (computador) e gaveta (celular)

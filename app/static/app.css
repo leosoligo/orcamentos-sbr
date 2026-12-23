@@ -475,3 +475,95 @@ li.sub-linha { background: var(--sup2); border-radius: 10px; padding: 12px; marg
   .cat-n, .cat-total { white-space: nowrap; }
   .barra-orc > .pop > summary svg { display: none; }
 }
+
+/* ---------- orçamento finalizado, coluna de peso e diálogo do Excel */
+.faixa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 9px 20px; background: var(--macro); border-bottom: 1px solid var(--macro-borda); font-size: .9rem; }
+.faixa form { margin: 0 0 0 auto; }
+[data-finalizado] :is(.incluir, .orc-selecao, .sel, [data-mover], [data-remover]), [data-finalizado] tr.macro .acoes-item > * { display: none !important; }
+[data-finalizado] .orc-itens .ordem { padding-left: 20px; }
+#cesta :is(input, textarea):disabled { color: var(--txt); -webkit-text-fill-color: var(--txt); opacity: 1; background: transparent; border-color: transparent; cursor: default; }
+.orc-itens .peso { display: none; }
+.com-peso .orc-itens .peso { display: table-cell; color: var(--txt2); }
+.pop-lista hr { border: 0; border-top: 1px solid var(--borda); margin: 6px 0; }
+dialog.cartao { color: var(--txt); width: min(460px, 94vw); padding: 18px 20px; }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+dialog h2 { margin: 0; }
+dialog label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+dialog label small { display: block; }
+dialog input[type="checkbox"], .imp-itens input:is([type="checkbox"], [type="radio"]) { width: 16px; height: 16px; accent-color: var(--pri); flex: none; margin-top: 3px; }
+dialog .separado { border-top: 1px solid var(--borda); margin-top: 6px; padding-top: 12px; }
+dialog .acoes { justify-content: flex-end; margin-top: 12px; }
+
+@media (min-width: 760px) and (max-width: 1180px) {
+  .orc-itens .desc { min-width: 135px; }
+  .orc-itens :is(td, thead th) { padding-left: 5px; padding-right: 5px; }
+  .orc-itens input.num { width: 76px; padding: 5px; }
+}
+
+/* ---------- importar itens */
+.imp-itens { margin-top: 12px; padding: 0; }
+.imp-opcoes { display: flex; flex-wrap: wrap; gap: 14px 36px; padding: 14px 20px; }
+.imp-opcoes fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .92rem; }
+.imp-opcoes legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+.imp-opcoes label { display: flex; gap: 8px; }
+.imp-opcoes select, .ref-linha label select { font: inherit; color: var(--txt); background: var(--sup); border: 1px solid var(--borda); border-radius: 7px; padding: 7px 8px; max-width: 100%; }
+.imp-pe { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 10px 20px; background: var(--sup); border-top: 1px solid var(--borda); border-radius: 0 0 12px 12px; }
+
+/* ---------- relatórios */
+.conteudo.rel { max-width: 1400px; }
+.rel-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rel-topo .voltar { margin: 0; }
+.rel-abas { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 12px; border-bottom: 1px solid var(--borda); }
+.rel-abas a { padding: 8px 12px; color: var(--txt2); border-bottom: 3px solid transparent; margin-bottom: -1px; font-size: .9rem; }
+.rel-abas a:hover { color: var(--txt); text-decoration: none; }
+.rel-abas a.atual { color: var(--txt); font-weight: 700; border-bottom-color: var(--acento); }
+.rel-folha { padding: 16px; }
+.rel-cab { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+.rel-cab img { width: 130px; height: auto; background: #fff; border-radius: 6px; padding: 3px; }
+.rel-cab h1 { margin: 0 0 2px; font-size: 1.25rem; }
+.rel-cab p { margin: 0; font-size: .88rem; color: var(--txt2); }
+.rel-cab p b { color: var(--txt); }
+.rel-rolagem { overflow-x: auto; }
+.rel-tab { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.rel-tab th { text-align: left; padding: 7px 8px; background: var(--sup2); color: var(--txt2); font-size: .76rem; white-space: nowrap; }
+.rel-tab td { padding: 6px 8px; border-top: 1px solid var(--borda); vertical-align: top; }
+.rel-tab .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rel-tab .c-descricao { min-width: 220px; }
+.rel-tab :is(.c-base, .c-codigo, .c-num, .c-classe) { white-space: nowrap; }
+.rel-tab .c-classe, .rel-tab .c-base { color: var(--txt2); font-size: .78rem; }
+.rel-tab :is(.r-titulo, .r-servico) td { font-weight: 700; }
+.rel-tab .r-titulo td, .rel-tab tfoot td { background: var(--macro); }
+.rel-tab .r-servico td { background: var(--sup2); }
+.rel-tab .r-sub .c-descricao { padding-left: 22px; }
+.rel-tab :is(.r-dif, .r-obs) td { font-style: italic; color: var(--txt2); }
+.rel-tab tfoot td { font-weight: 700; border-top: 2px solid var(--acento); }
+.abc { display: inline-block; width: 1.7em; text-align: center; border-radius: 4px; font-weight: 700; background: var(--sup2); }
+.abc-A { background: var(--pri); color: var(--pri-txt); }
+.abc-B { background: var(--macro-borda); color: var(--txt); }
+@media print {
+  :root, :root[data-tema="escuro"], :root:not([data-tema="claro"]):not([data-tema="escuro"]) {
+    --bg: #fff; --sup: #fff; --sup2: #f3f3f3; --borda: #c9c9c9; --txt: #000; --txt2: #444; --pri: #b0520f; --pri-txt: #fff; --macro: #fdf0e4; --macro-borda: #f0cda9; --sombra: none; color-scheme: light; }
+  @page { size: A4 landscape; margin: 10mm; }
+  body { display: block; font-size: 11px; }
+  .lateral, .lateral-fundo, .topo-movel, .rel-topo, .rel-abas, .barra-orc, #toast { display: none !important; }
+  .conteudo { max-width: none !important; padding: 0 !important; }
+  .rel-folha { border: 0; padding: 0; }
+  .rel-rolagem { overflow: visible; }
+  .rel-tab { font-size: 9.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rel-tab td, .rel-tab th { padding: 3px 5px; font-size: 9.5px !important; }
+  .rel-tab tr { break-inside: avoid; }
+  .rel-tab :is(.r-titulo, .r-servico) { break-after: avoid; }
+  .rel-tab tfoot { display: table-row-group; }
+  .rel-tab a { color: inherit; }
+}
+@media (max-width: 759px) {
+  .com-peso .orc-itens td.peso { display: block; grid-column: span 3; }
+  .com-peso .orc-itens td[data-pbdi] { grid-column: span 4; }
+  .com-peso .orc-itens tr:not(.macro) td[data-total] { grid-column: span 5; }
+  .com-peso .orc-itens tr.macro td.peso { display: none; }
+  .faixa { padding: 9px 12px; }
+  .rel-folha { padding: 10px; }
+  .rel-cab img { width: 90px; }
+  .rel-abas { flex-wrap: nowrap; overflow-x: auto; }
+  .rel-abas a { white-space: nowrap; }
+}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Importar itens · {{ cesta.nome }}{% endblock %}
+{% block conteudo %}
+<a href="{{ B }}/orcamento?id={{ cesta.id }}" class="voltar">← {{ cesta.nome }}</a>
+<h1>Importar itens para “{{ cesta.nome }}”</h1>
+<form class="ref-linha" method="get" action="{{ B }}/orcamento/importar" data-auto>
+  <input type="hidden" name="id" value="{{ cesta.id }}">
+  <label>Trazer de <select name="de" onchange="this.form.submit()">
+    <option value="">Escolha o orçamento</option>
+    {% for o in outros %}<option value="{{ o.id }}"{% if origem and o.id == origem.id %} selected{% endif %}>{{ o.nome }}{% if o.os %} · OS {{ o.os }}{% endif %} ({{ o.n }})</option>{% endfor %}
+  </select></label>
+  {% if not outros %}<span>Nenhum outro orçamento tem itens.</span>{% endif %}
+</form>
+{% if origem %}
+<form method="post" action="{{ B }}/cesta/{{ cesta.id }}/importar" class="cartao imp-itens" id="imp-itens">
+  <input type="hidden" name="de" value="{{ origem.id }}">
+  <div class="imp-opcoes">
+    <fieldset><legend>Preços</legend>
+      <label><input type="radio" name="precos" value="data_base" checked> Da data-base deste orçamento{% if ctx.SINAPI %} ({{ ctx.SINAPI|ref }}){% endif %}</label>
+      <label><input type="radio" name="precos" value="origem"> Iguais aos do outro orçamento</label>
+    </fieldset>
+    <fieldset><legend>Colocar em</legend>
+      <select name="destino" aria-label="Colocar em">
+        <option value="macroitens">Macroitens de mesmo nome (cria se faltar)</option>
+        {% for t in titulos %}<option value="{{ t.id }}">{{ t.num }} - {{ t.descricao }}</option>{% endfor %}
+        <option value="nenhum">Sem macroitem</option>
+      </select>
+      <label><input type="checkbox" name="quantidades" value="1" checked> Trazer as quantidades</label>
+    </fieldset>
+  </div>
+  <table class="itens cesta-itens orc-itens">
+    <thead><tr><th class="sel"><input type="checkbox" data-imp-todos aria-label="Marcar todos"></th><th>Item</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Quant.</th><th class="n">Valor unit.</th></tr></thead>
+    <tbody>{% for it in itens %}
+      {% if it.nivel == "titulo" %}
+      <tr class="macro"><td class="sel"><input type="checkbox" data-imp-grupo="{{ it.id }}" aria-label="Marcar os itens de {{ it.descricao }}"></td><td class="ordem">{{ it.num }}</td><td colspan="5" class="macro-desc">{{ it.descricao }}</td></tr>
+      {% else %}
+      <tr><td class="sel"><input type="checkbox" name="itens" value="{{ it.id }}"{% if it.titulo_id %} data-grupo-de="{{ it.titulo_id }}"{% endif %} aria-label="Importar item {{ it.num }}"></td>
+        <td class="ordem">{{ it.num }}</td><td class="cod"><span class="tag tag-{{ it.base|lower }}">{{ it.base }}</span> {{ it.codigo }}</td>
+        <td class="desc">{{ it.descricao }}<small class="det">{{ it.referencia }}</small></td><td class="un" data-label="Un">{{ it.unidade }}</td>
+        <td class="n" data-label="Quant.">{{ it.quantidade|coef }}</td><td class="n" data-label="Valor unit.">{{ it.preco|num if it.preco is not none else "sem preço" }}</td></tr>
+      {% endif %}{% endfor %}</tbody>
+  </table>
+  <div class="imp-pe"><span id="imp-n">Nenhum item marcado</span><button class="btn primario">Importar marcados</button></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -196,12 +196,24 @@ def init_db(con: sqlite3.Connection) -> None:
             con.execute(f"ALTER TABLE cesta ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     if "categoria_id" not in cols:
         con.execute("ALTER TABLE cesta ADD COLUMN categoria_id INTEGER REFERENCES categoria(id) ON DELETE SET NULL")
+    # orçamento finalizado: o próprio banco recusa mudanças, venham do site, do MCP ou de uma tela antiga aberta
+    if "finalizado_em" not in cols:
+        con.execute("ALTER TABLE cesta ADD COLUMN finalizado_em TEXT")
+    msg = "SELECT RAISE(ABORT, 'Orçamento finalizado: reabra-o para editar.')"
+    preso = "(SELECT finalizado_em FROM cesta WHERE id={}.cesta_id) IS NOT NULL"
+    for nome, quando, cond in (
+            ("item_incluir", "INSERT ON cesta_item", preso.format("NEW")),
+            ("item_alterar", "UPDATE ON cesta_item", preso.format("OLD")),
+            ("item_excluir", "DELETE ON cesta_item", preso.format("OLD")),
+            ("cesta_excluir", "DELETE ON cesta", "OLD.finalizado_em IS NOT NULL"),
+            ("cesta_alterar", "UPDATE OF nome, bdi, os, obs, ref_sinapi, ref_setop ON cesta", "OLD.finalizado_em IS NOT NULL")):
+        con.execute(f"CREATE TRIGGER IF NOT EXISTS trava_{nome} BEFORE {quando} WHEN {cond} BEGIN {msg}; END")
     from app import refs
     for base in refs.BASES:  # fixa a referência padrão e a data-base antes que outra importação chegue
         ref = refs.padrao(con, base)
         if ref:
             con.execute("INSERT OR IGNORE INTO config (chave, valor) VALUES (?,?)", ("ref_" + base, refs.chave(ref)))
-            con.execute(f"UPDATE cesta SET ref_{base.lower()}=? WHERE ref_{base.lower()}=''", (refs.chave(ref),))
+            con.execute(f"UPDATE cesta SET ref_{base.lower()}=? WHERE ref_{base.lower()}='' AND finalizado_em IS NULL", (refs.chave(ref),))
     from app.proprias import DDL  # import tardio: evita ciclo db -> web -> db
     con.executescript(DDL)
     con.commit()

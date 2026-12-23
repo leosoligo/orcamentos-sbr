@@ -23,8 +23,8 @@
     <form method="post" action="{{ B }}/cesta/{{ cesta.id }}/referencia">
       <input type="hidden" name="ref" value="{{ chave_ref(nova) }}">
       <button class="btn primario" name="modo" value="copia" title="O orçamento atual não muda">Criar cópia com estes preços</button>
-      <button class="btn" name="modo" value="atualizar" onclick="return confirm('Trocar os preços de {{ c.atualizados }} item(ns) deste orçamento por {{ nova|ref }}? Os preços atuais serão substituídos.')">Atualizar este orçamento</button>
-      {% if not atual or chave_ref(atual) != chave_ref(nova) %}<button class="btn" name="modo" value="proximos" title="Os itens já lançados não mudam de preço">Usar só nos próximos itens</button>{% endif %}
+      {% if cesta.finalizado_em %}<small>🔒 Orçamento finalizado: só é possível criar uma cópia.</small>{% else %}<button class="btn" name="modo" value="atualizar" onclick="return confirm('Trocar os preços de {{ c.atualizados }} item(ns) deste orçamento por {{ nova|ref }}? Os preços atuais serão substituídos.')">Atualizar este orçamento</button>
+      {% if not atual or chave_ref(atual) != chave_ref(nova) %}<button class="btn" name="modo" value="proximos" title="Os itens já lançados não mudam de preço">Usar só nos próximos itens</button>{% endif %}{% endif %}
     </form>
   </div>
 

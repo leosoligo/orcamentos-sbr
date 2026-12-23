@@ -3,9 +3,10 @@
 Executar:  python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 """
 import json
+import sqlite3
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import auth, db, proprias, refs, search, usuario
@@ -25,6 +26,16 @@ async def asgi(scope, receive, send):
             await RedirectResponse(PREFIXO + "/")(scope, receive, send)
             return
     await app(scope, receive, send)
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+async def recusado_pelo_banco(request, erro):
+    """Orçamento finalizado (travas em db.py): o navegador mostra o aviso."""
+    if "finalizado" not in str(erro):
+        raise erro
+    return JSONResponse({"detail": str(erro)}, status_code=422)
+
+
 app.middleware("http")(auth.middleware)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(usuario.router)

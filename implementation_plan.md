@@ -371,7 +371,7 @@ licitação 01/2024. Ex.: 88489 de 11,82 para 14,62; 94990 de 779,14 para 938,46
 - **Insumo sem preço no estado**: dentro de composição usa o de São Paulo, sinalizado (regra do SINAPI); lançado sozinho, fica sem preço.
 - **MCP**: `referencia` e `cesta_id` nas consultas; `comparar_referencia` e `mudar_referencia` novas.
 
-## 15. Fase 11 — Módulos, categorias e tela de orçamento no estilo Orçafascio (Fase A implementada; Fase B a combinar)
+## 15. Fase 11 — Módulos, categorias e tela de orçamento no estilo Orçafascio (Fases A e B implementadas)
 
 ### 15.1 Módulos
 Um só sistema, banco e login, com menu lateral recolhível (gaveta no celular):
@@ -452,3 +452,19 @@ mostra essa diferença, nunca a esconde.
 - Corrigido defeito da Fase 9 (commit 452ebd5), que tinha apagado do `app.js` a expansão de subcomposições, a calculadora
   de distância da SETOP e o acompanhamento automático da importação.
 - Verificação: 6 orçamentos com itens, totais e 920 células do Excel idênticos antes e depois.
+
+### 15.10 Como ficou a Fase B
+- **Relatórios** (`app/relatorios.py`): resumo por etapa, analítico, curvas ABC de serviços e de insumos, listas de insumos e de
+  composições. A mesma tabela alimenta a tela, a impressão/PDF, o Excel (uma aba por relatório) e a ferramenta `relatorio` do MCP.
+- **Insumos:** cada composição é aberta até os insumos na referência do item; SETOP por hora ÷ produção (regra única em
+  `proprias.coeficientes`). Composição sem itens publicados entra inteira, como "COMPOSIÇÃO SEM DETALHAMENTO".
+- **Diferença para o orçamento** em linha própria; a nota lista serviços com preço editado e itens sem preço.
+- **Curva ABC:** A até 80%, B até 95%, C o restante. Serviços: peso sobre o total com BDI. Insumos: sobre a soma dos insumos, sem BDI.
+- **Peso:** coluna opcional na tela (fica lembrada no aparelho) e no Excel. O Excel padrão não mudou.
+- **Importar itens:** por item ou grupo; preços da data-base deste orçamento (padrão) ou iguais aos do outro; no macroitem de mesmo
+  nome, num macroitem escolhido ou sem macroitem. Item editado à mão, sem preço ou inexistente na data-base mantém o preço do outro.
+- **Finalizar:** trava no próprio banco (gatilhos em `db.py`), vale para site e MCP. Status e categoria seguem livres; copiar é
+  permitido e a cópia nasce aberta. Reabrir só pelo site.
+- Corrigido: o SDK do MCP escondia as mensagens de erro das ferramentas (ex.: categoria inexistente).
+- Verificação: 6 orçamentos e Excel idênticos antes e depois; diferença dos insumos de até 0,1% nos orçamentos reais; amostra de
+  9.000 composições oficiais aberta (uma difere no 1º nível, por R$ 0,03).

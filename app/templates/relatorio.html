@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ rel.titulo }} · {{ cesta.nome }}{% endblock %}
+{% block largura %}rel{% endblock %}
+{% macro celula(l, c) %}{% set v = l[c.k] %}{% if v is not none and v is defined %}{% if c.fmt in ("num", "num4") %}{{ v|num }}{% elif c.fmt == "pct" %}{{ v|num }}%{% elif c.fmt == "qtd" %}{{ v|qtd }}{% elif c.fmt == "coef" %}{{ v|coef }}{% elif c.k == "codigo" and l.base and v %}<a href="{{ B }}/abrir/{{ l.base }}/{{ v }}?cesta={{ cesta.id }}">{{ v }}</a>{% elif c.k == "abc" %}<span class="abc abc-{{ v }}">{{ v }}</span>{% else %}{{ v }}{% endif %}{% endif %}{% endmacro %}
+{% block conteudo %}
+<div class="rel-topo">
+  <a href="{{ B }}/orcamento?id={{ cesta.id }}" class="voltar">← {{ cesta.nome }}</a>
+  <div class="acoes">
+    <a class="btn" href="{{ B }}/cesta/{{ cesta.id }}/excel?partes={{ rel.id }}">Baixar em Excel</a>
+    <button type="button" class="btn primario" onclick="print()">Imprimir ou salvar em PDF</button>
+  </div>
+</div>
+<nav class="rel-abas" aria-label="Relatórios">
+  {% for k, r in relatorios.items() %}<a href="{{ B }}/orcamento/relatorio?id={{ cesta.id }}&r={{ k }}"{% if k == rel.id %} class="atual" aria-current="page"{% endif %}>{{ r[0] }}</a>{% endfor %}
+</nav>
+<article class="cartao rel-folha">
+  <header class="rel-cab">
+    <img src="{{ B }}/static/logo.png" alt="Métrica Projetos e Consultoria" width="400" height="169">
+    <div><h1>{{ rel.titulo }}</h1>
+      <p><b>{{ cesta.nome }}</b>{% if cesta.os %} · OS {{ cesta.os }}{% endif %}</p>
+      <p>{% for b in bases %}{{ b|ref }} · {% endfor %}BDI {{ cesta.bdi|num }}% · emitido em {{ hoje }}</p></div>
+  </header>
+  {% if rel.linhas %}
+  <div class="rel-rolagem"><table class="rel-tab rel-{{ rel.id }}">
+    <thead><tr>{% for c in rel.colunas %}<th{% if c.fmt != "txt" %} class="n"{% endif %}>{{ c.rot }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for l in rel.linhas %}
+    <tr{% if l._estilo %} class="r-{{ l._estilo }}"{% endif %}>{% for c in rel.colunas %}<td class="c-{{ c.k }}{% if c.fmt != 'txt' %} n{% endif %}">{{ celula(l, c) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+    {% if rel.total %}<tfoot><tr>{% for c in rel.colunas %}<td class="{% if c.fmt != 'txt' %}n{% endif %}">{{ celula(rel.total, c) }}</td>{% endfor %}</tr></tfoot>{% endif %}
+  </table></div>
+  {% else %}<p class="vazio">Nada para mostrar neste orçamento.</p>{% endif %}
+  {% for n in rel.notas %}<p class="nota">{{ n }}</p>{% endfor %}
+</article>
+{% endblock %}

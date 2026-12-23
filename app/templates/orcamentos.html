@@ -30,7 +30,7 @@
     <article class="orc" data-busca="{{ (o.nome ~ ' ' ~ o.os ~ ' ' ~ g.nome)|lower }}">
       <div class="orc-info">
         <a class="orc-nome" href="{{ B }}/orcamento?id={{ o.id }}">{{ o.nome }}</a>
-        <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>
+        <span class="tag tag-status" data-status="{{ o.status }}">{{ o.status }}</span>{% if o.finalizado_em %}<span class="tag tag-status" title="Edição bloqueada desde {{ o.finalizado_em|datahora }}">🔒 Finalizado</span>{% endif %}
         <small>{% if o.os %}OS {{ o.os }} · {% endif %}{{ o.n }} {{ 'item' if o.n == 1 else 'itens' }} · BDI {{ o.bdi|num }}% · {{ o.data_base|ref if o.data_base else "data-base não importada" }} · atualizado {{ o.atualizado_em|datahora }}</small>
       </div>
       {{ cat.seletor(categorias, o.categoria_id, B ~ "/cesta/" ~ o.id ~ "/editar") }}
@@ -41,7 +41,7 @@
           <a href="{{ B }}/orcamento?id={{ o.id }}">Abrir</a>
           <a href="{{ B }}/cesta/{{ o.id }}/excel">Exportar Excel</a>
           <form method="post" action="{{ B }}/cesta/{{ o.id }}/duplicar"><button>Copiar orçamento</button></form>
-          <form method="post" action="{{ B }}/cesta/{{ o.id }}/excluir" data-confirmar="Excluir o orçamento “{{ o.nome }}” e todos os itens?"><button class="perigo">Excluir</button></form>
+          {% if not o.finalizado_em %}<form method="post" action="{{ B }}/cesta/{{ o.id }}/excluir" data-confirmar="Excluir o orçamento “{{ o.nome }}” e todos os itens?"><button class="perigo">Excluir</button></form>{% endif %}
         </div>
       </details>
     </article>

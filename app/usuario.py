@@ -1,12 +1,13 @@
 """Rotas do usuário: cesta/orçamento (+ Excel), favoritos, cadernos técnicos e importação."""
 import io
 import threading
+from datetime import datetime
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
-from app import db, orcamento, proprias, refs
+from app import db, orcamento, proprias, refs, relatorios
 from app.web import PREFIXO, SOURCE_DIR, fmt_ref, get_con, templates
 from importers import cadernos as imp_cadernos
 from importers import setop as imp_setop
@@ -76,7 +77,58 @@ def cesta_pagina(request: Request, id: int | None = None, con=Depends(get_con)):
     titulos = [l for l in linhas if l.get("nivel") == "titulo"]
     return templates.TemplateResponse(request, "cesta.html", dict(
         cesta=dict(cesta), itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
-        categorias=orcamento.categorias(con), status_lista=orcamento.STATUS))
+        categorias=orcamento.categorias(con), status_lista=orcamento.STATUS,
+        relatorios=relatorios.RELATORIOS, tem_outros=con.execute("SELECT count(*) FROM cesta").fetchone()[0] > 1))
+
+
+@router.get("/orcamento/relatorio", response_class=HTMLResponse)
+def orcamento_relatorio(request: Request, id: int, r: str = "resumo", con=Depends(get_con)):
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone()
+    if not cesta or r not in relatorios.RELATORIOS:
+        raise HTTPException(404)
+    return templates.TemplateResponse(request, "relatorio.html", dict(
+        cesta=cesta, rel=relatorios.gerar(con, cesta, [r])[0], relatorios=relatorios.RELATORIOS,
+        bases=[x for x in refs.contexto(con, cesta).values() if x], hoje=datetime.now().strftime("%d/%m/%Y")))
+
+
+@router.get("/orcamento/importar", response_class=HTMLResponse)
+def orcamento_importar(request: Request, id: int, de: int | None = None, con=Depends(get_con)):
+    """Escolha dos itens de outro orçamento para trazer para este."""
+    cesta = con.execute("SELECT * FROM cesta WHERE id=?", (id,)).fetchone()
+    if not cesta:
+        raise HTTPException(404)
+    if cesta["finalizado_em"]:
+        return RedirectResponse(f"{PREFIXO}/orcamento?id={id}", status_code=303)
+    origem = con.execute("SELECT * FROM cesta WHERE id=? AND id<>?", (de, id)).fetchone() if de else None
+    linhas = orcamento.estruturar(origem["bdi"], con.execute(
+        "SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (de,)).fetchall())[0] if origem else []
+    titulos = [l for l in orcamento.estruturar(0, con.execute(
+        "SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (id,)).fetchall())[0] if l.get("nivel") == "titulo"]
+    return templates.TemplateResponse(request, "importar_itens.html", dict(
+        cesta=cesta, origem=origem, itens=linhas, titulos=titulos, ctx=refs.contexto(con, cesta),
+        outros=[o for o in orcamento.listar(con) if o["id"] != id and o["n"]]))
+
+
+@router.post("/cesta/{cesta_id}/importar")
+def cesta_importar(cesta_id: int, de: int = Form(...), itens: list[int] = Form([]), precos: str = Form("data_base"),
+                   quantidades: str = Form(""), destino: str = Form("macroitens"), con=Depends(get_con)):
+    if not itens:
+        return RedirectResponse(f"{PREFIXO}/orcamento/importar?id={cesta_id}&de={de}", status_code=303)
+    try:
+        with con:
+            n, mantidos = orcamento.importar_itens(con, cesta_id, de, itens, precos == "data_base", bool(quantidades),
+                                                   destino == "macroitens", int(destino) if destino.isdigit() else None)
+    except KeyError:
+        raise HTTPException(404)
+    return RedirectResponse(f"{PREFIXO}/orcamento?" + urlencode(dict(id=cesta_id, importados=n, mantidos=len(mantidos))), status_code=303)
+
+
+@router.post("/cesta/{cesta_id}/finalizar")
+def cesta_finalizar(cesta_id: int, reabrir: str = Form(""), con=Depends(get_con)):
+    """Finalizado: itens, preços, BDI e dados ficam travados (ver as travas em db.py). Status e categoria continuam livres."""
+    with con:
+        con.execute("UPDATE cesta SET finalizado_em=" + ("NULL" if reabrir else "datetime('now','localtime')") + " WHERE id=?", (cesta_id,))
+    return RedirectResponse(f"{PREFIXO}/orcamento?id={cesta_id}", status_code=303)
 
 
 # ================================================================ categorias
@@ -285,10 +337,10 @@ def _num_form(s):
 
 
 @router.get("/cesta/{cesta_id}/excel")
-def cesta_excel(cesta_id: int, con=Depends(get_con)):
+def cesta_excel(cesta_id: int, partes: list[str] = Query([]), peso: str = "", con=Depends(get_con)):
     try:
-        dados, nome = orcamento.gerar_excel(con, cesta_id)
-    except KeyError:
+        dados, nome = orcamento.gerar_excel(con, cesta_id, partes, bool(peso))
+    except (KeyError, ValueError):
         raise HTTPException(404)
     return StreamingResponse(io.BytesIO(dados), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": f'attachment; filename="{nome}"'})

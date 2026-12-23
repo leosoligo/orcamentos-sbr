@@ -3,8 +3,10 @@
 Usa o mesmo banco do site; as cestas criadas aqui aparecem em http://localhost:8000/cesta.
 Executar (stdio):  python app/mcp_server.py
 """
+import functools
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Annotated
@@ -14,6 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))  # o Claude Desktop não define o diretório de trabalho
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
@@ -52,9 +55,28 @@ Regras:
 - Para comparar com outro mês/estado use comparar_referencia (não altera nada). mudar_referencia só com pedido do usuário.
 - Para organizar o orçamento em etapas (1 PINTURA › 1.1, 1.2...), crie macroitens com criar_macroitem e informe
   macroitem em cada item de adicionar_itens. A numeração é automática.
+- Cesta com finalizada=true está bloqueada para edição: só o usuário reabre, pelo site. Não contorne com cópia sem ele pedir.
+- Para curva ABC, resumo por etapa, analítico e listas de insumos ou composições, use relatorio.
 """
 
 mcp = MCPServer(name="consulta-referencias", title="Consulta Referências SINAPI/SETOP", instructions=INSTRUCOES)
+
+
+def _ferramenta(**opcoes):
+    """mcp.tool que repassa nossas mensagens (ValueError e orçamento finalizado): o SDK esconde o texto de qualquer erro que não seja ToolError."""
+    def decorar(fn):
+        @functools.wraps(fn)
+        def chamada(*a, **k):
+            try:
+                return fn(*a, **k)
+            except ValueError as e:
+                raise ToolError(str(e)) from e
+            except sqlite3.IntegrityError as e:
+                if "finalizado" not in str(e):
+                    raise
+                raise ToolError(str(e)) from e
+        return mcp.tool(**opcoes)(chamada)
+    return decorar
 
 
 def _con():
@@ -86,7 +108,7 @@ def _extra(row):
 
 
 # ================================================================ consulta
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def listar_referencias() -> list[dict]:
     """Lista as referências importadas (base, mês, estados, desoneração), quantas composições/insumos têm e qual é a padrão,
     usada quando não se informa cesta nem referencia."""
@@ -102,7 +124,7 @@ def listar_referencias() -> list[dict]:
         con.close()
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite: int = 15,
            cesta_id: int | None = None, referencia: Referencia = "") -> dict:
     """Busca composições e insumos por descrição (palavras em qualquer ordem, sem acento) ou por código.
@@ -139,7 +161,7 @@ def buscar(texto: str, base: str = "", tipo: str = "", unidade: str = "", limite
         con.close()
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def detalhar_composicao(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Composição analítica: custo unitário, divisão de custos, itens (insumos e subcomposições com coeficiente,
     preço e total), dados SETOP (produção da equipe, custo horário, fórmula) e caderno técnico SINAPI."""
@@ -175,7 +197,7 @@ def detalhar_composicao(codigo: str, base: str = "SINAPI", referencia: Referenci
         con.close()
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def detalhar_insumo(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Insumo: preço, classe, família de insumos (SINAPI) e composições que o utilizam."""
     con = _con()
@@ -235,7 +257,7 @@ def _cesta(con, cesta_id):
     return c
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def listar_cestas() -> list[dict]:
     """Lista as cestas (orçamentos) existentes, com categoria, número de itens e total com BDI."""
     con = _con()
@@ -244,14 +266,14 @@ def listar_cestas() -> list[dict]:
         for c in con.execute("SELECT * FROM cesta ORDER BY atualizado_em DESC").fetchall():
             itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? AND nivel='item'", (c["id"],)).fetchall()
             _, sem, com = orcamento.totais(c["bdi"], itens)
-            out.append(dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), bdi_percentual=c["bdi"], data_base=_data_base(con, c), itens=len(itens),
+            out.append(dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), finalizada=bool(c["finalizado_em"]), bdi_percentual=c["bdi"], data_base=_data_base(con, c), itens=len(itens),
                             total_sem_bdi=sem, total_com_bdi=com, atualizado_em=c["atualizado_em"]))
         return out
     finally:
         con.close()
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def ver_cesta(cesta_id: int) -> dict:
     """Itens de uma cesta com quantidade, preço, preço com BDI e total (arredondamento igual ao Excel exportado)."""
     con = _con()
@@ -259,7 +281,7 @@ def ver_cesta(cesta_id: int) -> dict:
         c = _cesta(con, cesta_id)
         itens = con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (cesta_id,)).fetchall()
         linhas, sem, com = orcamento.estruturar(c["bdi"], itens)
-        return dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), bdi_percentual=c["bdi"], data_base=_data_base(con, c),
+        return dict(id=c["id"], nome=c["nome"], categoria=_nome_categoria(con, c), finalizada=bool(c["finalizado_em"]), bdi_percentual=c["bdi"], data_base=_data_base(con, c),
                     total_sem_bdi=sem, total_com_bdi=com,
                     itens=[dict(item_id=l["id"], item=l["num"], macroitem=True, descricao=l["descricao"],
                                 subtotal_sem_bdi=l["subtotal_sem"], subtotal_com_bdi=l["subtotal_com"])
@@ -273,7 +295,7 @@ def ver_cesta(cesta_id: int) -> dict:
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def criar_cesta(nome: str, bdi_percentual: float = 0, referencia: Referencia = "", categoria: str = "",
                 criar_categoria: bool = False) -> dict:
     """Cria uma cesta (orçamento) vazia. bdi_percentual em % (ex.: 25 para 25%). A referencia vira a data-base dela.
@@ -290,7 +312,7 @@ def criar_cesta(nome: str, bdi_percentual: float = 0, referencia: Referencia = "
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def editar_cesta(cesta_id: int, nome: str | None = None, bdi_percentual: float | None = None,
                  categoria: str | None = None, criar_categoria: bool = False) -> dict:
     """Renomeia a cesta, altera o BDI (%) e/ou muda a categoria ("" = sem categoria)."""
@@ -310,7 +332,7 @@ def editar_cesta(cesta_id: int, nome: str | None = None, bdi_percentual: float |
     return ver_cesta(cesta_id)
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def comparar_referencia(cesta_id: int, referencia: Referencia) -> dict:
     """Compara os preços da cesta com os de outro mês/estado do SINAPI, sem alterar nada. Itens sem preço na referência
     escolhida (ou com preço informado à mão) mantêm o atual nos dois totais; o motivo vem em cada item."""
@@ -331,7 +353,7 @@ def comparar_referencia(cesta_id: int, referencia: Referencia) -> dict:
         con.close()
 
 
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
+@_ferramenta(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
 def mudar_referencia(cesta_id: int, referencia: Referencia, atualizar_precos: bool = False, criar_copia: bool = True) -> dict:
     """Muda a data-base SINAPI de um orçamento. Só use a pedido do usuário. Por padrão cria uma cópia e preserva o original.
     atualizar_precos=False: os itens já lançados mantêm o preço e só os próximos usam a nova data-base.
@@ -349,7 +371,7 @@ def mudar_referencia(cesta_id: int, referencia: Referencia, atualizar_precos: bo
     return dict(precos_atualizados=n, copia_criada=criar_copia, cesta=ver_cesta(cesta_id))
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
     """Adiciona vários itens à cesta. O preço é o da data-base da cesta (não informe preco,
     exceto em itens com custo por fórmula ou quando o usuário pedir um preço diferente)."""
@@ -382,7 +404,7 @@ def adicionar_itens(cesta_id: int, itens: list[ItemNovo]) -> dict:
     return dict(adicionados=adicionados, erros=erros, cesta=ver_cesta(cesta_id))
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def criar_macroitem(cesta_id: int, nome: str) -> dict:
     """Cria um macroitem (título de grupo, ex.: "PINTURA") no fim da cesta. A numeração (1, 1.1, 1.2...) é automática.
     Depois inclua os serviços nele com adicionar_itens informando macroitem."""
@@ -396,7 +418,7 @@ def criar_macroitem(cesta_id: int, nome: str) -> dict:
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def editar_item(item_id: int, quantidade: float | None = None, preco: float | None = None) -> dict:
     """Altera quantidade e/ou preço de um item da cesta (item_id vem de ver_cesta)."""
     con = _con()
@@ -415,7 +437,7 @@ def editar_item(item_id: int, quantidade: float | None = None, preco: float | No
     return ver_cesta(row["cesta_id"])
 
 
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
+@_ferramenta(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False))
 def remover_item(item_id: int) -> dict:
     """Remove um item da cesta (item_id vem de ver_cesta)."""
     con = _con()
@@ -431,13 +453,29 @@ def remover_item(item_id: int) -> dict:
     return ver_cesta(row["cesta_id"])
 
 
-@mcp.tool(annotations=ESCRITA)
-def exportar_excel(cesta_id: int) -> dict:
-    """Gera a planilha .xlsx da cesta (com fórmulas de BDI e totais) na pasta Orcamentos do projeto."""
+@_ferramenta(annotations=LEITURA)
+def relatorio(cesta_id: int, tipo: str) -> dict:
+    """Relatório calculado da cesta. tipo: resumo (por etapa), analitico, abc_servicos, abc_insumos, insumos ou composicoes.
+    Nos de insumos, a linha de diferença mostra o que não fecha com o orçamento (arredondamentos e preços editados): informe-a."""
+    from app import relatorios
+    con = _con()
+    try:
+        r = relatorios.gerar(con, _cesta(con, cesta_id), [tipo])[0]
+        casas = lambda l: {k: round(v, 6) if isinstance(v, float) else v for k, v in l.items() if k != "_estilo" and v not in (None, "")}
+        return dict(titulo=r["titulo"], linhas=[casas(l) for l in r["linhas"]], total=casas(r["total"]) if r["total"] else None, notas=r["notas"],
+                    link=f"{URL}/orcamento/relatorio?id={cesta_id}&r={tipo}")
+    finally:
+        con.close()
+
+
+@_ferramenta(annotations=ESCRITA)
+def exportar_excel(cesta_id: int, relatorios: list[str] | None = None, coluna_peso: bool = False) -> dict:
+    """Gera a planilha .xlsx da cesta (com fórmulas de BDI e totais) na pasta Orcamentos do projeto.
+    relatorios: abas extras entre resumo, analitico, abc_servicos, abc_insumos, insumos, composicoes."""
     con = _con()
     try:
         _cesta(con, cesta_id)
-        dados, nome = orcamento.gerar_excel(con, cesta_id)
+        dados, nome = orcamento.gerar_excel(con, cesta_id, ["sintetico", *relatorios] if relatorios else None, coluna_peso)
     finally:
         con.close()
     PASTA_ORCAMENTOS.mkdir(exist_ok=True)
@@ -472,7 +510,7 @@ def _detalhe_propria(con, comp_id, ctx):
                 link=f"{URL}/propria/{c['id']}")
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def listar_composicoes_proprias() -> list[dict]:
     """Lista as composições próprias salvas (código, descrição, unidade, custo atual, nº de itens)."""
     con = _con()
@@ -484,7 +522,7 @@ def listar_composicoes_proprias() -> list[dict]:
         con.close()
 
 
-@mcp.tool(annotations=LEITURA)
+@_ferramenta(annotations=LEITURA)
 def detalhar_composicao_propria(codigo: str, referencia: Referencia = "") -> dict:
     """Analítica de uma composição própria (PROP-001...): itens com coeficiente, preço atual e total."""
     con = _con()
@@ -494,7 +532,7 @@ def detalhar_composicao_propria(codigo: str, referencia: Referencia = "") -> dic
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropria], obs: str = "",
                              referencia: Referencia = "") -> dict:
     """Cria e salva uma composição própria com insumos/composições SINAPI ou SETOP e seus coeficientes.
@@ -511,7 +549,7 @@ def criar_composicao_propria(descricao: str, unidade: str, itens: list[ItemPropr
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def copiar_composicao_oficial(codigo: str, base: str = "SINAPI", referencia: Referencia = "") -> dict:
     """Cria uma composição própria editável a partir de uma composição oficial SINAPI ou SETOP (mesmos itens e
     coeficientes). Use para montar composições semelhantes: copie e depois ajuste com editar_composicao_propria.
@@ -534,7 +572,7 @@ def copiar_composicao_oficial(codigo: str, base: str = "SINAPI", referencia: Ref
         con.close()
 
 
-@mcp.tool(annotations=ESCRITA)
+@_ferramenta(annotations=ESCRITA)
 def editar_composicao_propria(codigo: str, descricao: str | None = None, unidade: str | None = None,
                               obs: str | None = None, itens: list[ItemPropria] | None = None,
                               referencia: Referencia = "") -> dict:

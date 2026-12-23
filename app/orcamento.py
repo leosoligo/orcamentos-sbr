@@ -282,6 +282,46 @@ def mover_para(con, cesta_id, ids, titulo_id=None):
     return len(movidos)
 
 
+def importar_itens(con, destino_id, origem_id, ids, data_base=True, quantidades=True, macroitens=True, titulo_id=None):
+    """Copia itens de outro orçamento. data_base=True: preços da data-base deste orçamento (os editados à mão, sem preço ou
+    inexistentes nela mantêm o do outro). macroitens=True: entram no macroitem de mesmo nome, criado se preciso; senão, em `titulo_id` (None = sem macroitem).
+    Retorna (quantos, [(descrição, motivo)] dos que mantiveram o preço)."""
+    destino = con.execute("SELECT * FROM cesta WHERE id=?", (destino_id,)).fetchone()
+    if not destino or destino_id == origem_id:
+        raise KeyError(destino_id)
+    ids, ctx = set(ids), refs.contexto(con, destino)
+    por_texto = {fmt_ref(r): r for r in con.execute("SELECT * FROM referencia")}
+    meus = {t["descricao"].strip().upper(): t["id"] for t in con.execute(
+        "SELECT id, descricao FROM cesta_item WHERE cesta_id=? AND nivel='titulo' ORDER BY ordem DESC", (destino_id,))}
+    grupo, n, mantidos, soltos = None, 0, [], []
+    for it in con.execute("SELECT * FROM cesta_item WHERE cesta_id=? ORDER BY ordem", (origem_id,)).fetchall():
+        if it["nivel"] == "titulo":
+            grupo = it["descricao"].strip().upper()
+            continue
+        if it["id"] not in ids:
+            continue
+        st, novo = _reprecificar(con, it, ctx, por_texto) if data_base else ("ok", None)
+        if st != "ok":
+            mantidos.append((f"{it['codigo']} {it['descricao']}", MOTIVOS[st]))
+        alvo = titulo_id
+        if macroitens:
+            alvo = (meus.get(grupo) or meus.setdefault(grupo, criar_titulo(con, destino_id, grupo))) if grupo else None
+        ordem = _ordem_no_fim(con, destino_id, alvo)
+        campos = dict(preco=novo["preco_ref"], descricao=novo["descricao"], referencia=novo["referencia"], extra=novo["extra"]) if novo else {
+            k: it[k] for k in ("preco", "descricao", "referencia", "extra")}
+        cur = con.execute("""INSERT INTO cesta_item (cesta_id, ordem, base, tipo, codigo, descricao, unidade, preco, quantidade, referencia, extra)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                          (destino_id, ordem, it["base"], it["tipo"], it["codigo"], campos["descricao"], it["unidade"], campos["preco"],
+                           it["quantidade"] if quantidades else 1, campos["referencia"], campos["extra"]))
+        n += 1
+        if not alvo:
+            soltos.append(cur.lastrowid)
+    if soltos:
+        mover_para(con, destino_id, soltos)
+    tocar(con, destino_id)
+    return n, mantidos
+
+
 def remover_varios(con, cesta_id, ids):
     """Remove itens (nunca macroitens) deste orçamento."""
     n = sum(con.execute("DELETE FROM cesta_item WHERE id=? AND cesta_id=? AND nivel='item'", (i, cesta_id)).rowcount for i in set(ids))
@@ -332,8 +372,9 @@ def totais(bdi_pct, itens):
     return linhas, round(sem, 2), round(com, 2)
 
 
-def gerar_excel(con, cesta_id):
-    """Retorna (bytes do .xlsx, nome do arquivo)."""
+def gerar_excel(con, cesta_id, partes=None, peso=False):
+    """Retorna (bytes do .xlsx, nome do arquivo). `partes`: 'sintetico' e/ou relatórios (relatorios.RELATORIOS), uma aba cada;
+    vazio = só o sintético. `peso`: coluna com a participação de cada item no total."""
     cesta = con.execute("SELECT * FROM cesta WHERE id=?", (cesta_id,)).fetchone()
     if not cesta:
         raise KeyError(cesta_id)
@@ -358,7 +399,7 @@ def gerar_excel(con, cesta_id):
     ws["G2"].font = Font(bold=True)
     ws["H2"].number_format = "0.00%"
 
-    cab = ["Item", "Base", "Código", "Descrição", "Unid.", "Quant.", "Preço unit.", "Preço unit. c/ BDI", "Total"]
+    cab = ["Item", "Base", "Código", "Descrição", "Unid.", "Quant.", "Preço unit.", "Preço unit. c/ BDI", "Total"] + (["Peso"] if peso else [])
     lin0 = 5
     for col, txt in enumerate(cab, 1):
         c = ws.cell(lin0, col, txt)
@@ -379,7 +420,7 @@ def gerar_excel(con, cesta_id):
         if it.get("nivel") == "titulo":
             fechar(r - 1)
             titulo_lin = (r, r + 1)
-            for col in range(1, 10):
+            for col in range(1, len(cab) + 1):
                 c = ws.cell(r, col)
                 c.border, c.fill, c.font = borda, cinza, Font(bold=True)
             ws.cell(r, 1, it["num"]).alignment = Alignment(horizontal="left")
@@ -400,6 +441,14 @@ def gerar_excel(con, cesta_id):
     # SUBTOTAL ignora os subtotais dos macroitens: o total não conta em dobro
     tot = ws.cell(rt, 9, f"=SUBTOTAL(9,I{lin0 + 1}:I{rt - 1})" if linhas else 0)
     tot.font, tot.number_format, tot.border = Font(bold=True), moeda, borda
+
+    if peso:
+        for r in range(lin0 + 1, rt + 1):
+            c = ws.cell(r, 10, f"=IF($I${rt}=0,0,I{r}/$I${rt})")
+            c.number_format, c.border = "0.00%", borda
+            c.font = Font(bold=ws.cell(r, 9).font.bold)
+            c.alignment = Alignment(vertical="top")
+        ws.column_dimensions["J"].width = 10
 
     for col, larg in zip("ABCDEFGHI", (6, 9, 13, 70, 8, 11, 14, 14, 15)):
         ws.column_dimensions[col].width = larg
@@ -449,6 +498,16 @@ def gerar_excel(con, cesta_id):
         for col, larg in zip("ABCDEFG", (9, 13, 70, 8, 12, 14, 14)):
             wp.column_dimensions[col].width = larg
         wp.page_setup.orientation = "landscape"
+
+    extras = [p for p in partes or [] if p != "sintetico"]
+    if extras:
+        from app import relatorios  # evita import circular
+        for rel in relatorios.gerar(con, cesta, extras):
+            relatorios.planilha(wb, rel, cesta, "; ".join(base))
+        if "sintetico" not in partes:
+            for aba in ("Orçamento", "Composições próprias"):
+                if aba in wb.sheetnames:
+                    del wb[aba]
 
     buf = io.BytesIO()
     wb.save(buf)
