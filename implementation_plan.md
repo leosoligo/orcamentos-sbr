@@ -370,3 +370,85 @@ licitação 01/2024. Ex.: 88489 de 11,82 para 14,62; 94990 de 779,14 para 938,46
   próprio orçamento ou usar a referência só nos próximos itens. Preço informado à mão, código ausente e item sem preço são mantidos.
 - **Insumo sem preço no estado**: dentro de composição usa o de São Paulo, sinalizado (regra do SINAPI); lançado sozinho, fica sem preço.
 - **MCP**: `referencia` e `cesta_id` nas consultas; `comparar_referencia` e `mudar_referencia` novas.
+
+## 15. Fase 11 — Módulos, categorias e tela de orçamento no estilo Orçafascio (Fase A implementada; Fase B a combinar)
+
+### 15.1 Módulos
+Um só sistema, banco e login, com menu lateral recolhível (gaveta no celular):
+- **Orçamentos**: lista por categoria e a tela do orçamento.
+- **Composições próprias**.
+- **Consulta**: pesquisa SINAPI/SETOP, páginas de composição e insumo, favoritos. Só consulta, sem botão de adicionar.
+- **Referências**: importar bases e escolher a referência padrão.
+
+Os endereços atuais continuam funcionando.
+
+### 15.2 Categorias
+- Tabela `categoria` (nome único, ordem) e `cesta.categoria_id` (opcional): uma categoria por orçamento.
+- Criar, renomear e excluir. Excluir a categoria move seus orçamentos para "Sem categoria"; nunca apaga orçamento.
+- Lista em seções recolhíveis, com quantidade e total de cada uma; o filtro procura em todas.
+- Escolhida ao criar e alterável no orçamento. Duplicar e "criar cópia" (mudança de data-base) mantêm a categoria.
+- Os 6 orçamentos atuais ficam em "Sem categoria" até o usuário classificar.
+- MCP: `criar_cesta`, `editar_cesta` e `listar_cestas` passam a tratar a categoria.
+
+### 15.3 Fim do orçamento ativo
+- **Sai**: seletor do topo (`base.html`, `app.js`), cookie e `obter_cesta_ativa`/`cesta_atual` (`web.py`), rotas `/cesta/adicionar`,
+  `/cesta/resumo`, `/cesta/{id}/ativar`, o retorno JSON de `/cesta/nova` e os botões "+ Orçamento" da consulta.
+- **Fica**: favoritos (dividem o mesmo clique no `app.js`) e a busca dentro do orçamento, que passa a permitir ver os itens da
+  composição antes de incluir.
+- `/orcamento` sem número leva à lista (hoje adivinha ou cria um).
+- A Consulta usa a referência escolhida nela ou a padrão. Item aberto a partir de um orçamento continua na data-base dele.
+- O MCP não usa orçamento ativo (conferido): sempre recebe o número.
+
+### 15.4 Tela do orçamento
+- **Barra de ações** Exibir · Editar · Ferramentas · Relatórios, só com ações que funcionam.
+- **Cabeçalho** compacto: nome, status, OS, categoria, data-base e BDI.
+- **Tabela** em largura total: item, código e base, descrição, unidade, quantidade, valor unitário, valor com BDI (coluna nova) e
+  total. Macroitens recolhíveis; menu ⋮ por linha; seleção de várias linhas para mover de macroitem ou remover.
+- **Rodapé fixo**: total sem BDI, valor do BDI e total.
+- No celular, cada linha vira um cartão.
+
+### 15.5 Cores (logo e página inicial da Métrica)
+| Uso | Claro | Escuro |
+|---|---|---|
+| Menu lateral | grafite `#1b1f27` | `#12151a` |
+| Fundo / superfície | `#f7f4ef` / `#ffffff` | `#12151a` / `#1a1f27` |
+| Botões e links | `#b85a14` | `#f09a52` |
+| Destaque | `#e07a2b` | `#f09a52` |
+| Linha de macroitem | `#fdf0e4` | `#2b2118` |
+
+Texto branco sobre `#e07a2b` tem contraste baixo; por isso os botões usam o tom mais escuro. A etiqueta SETOP, hoje marrom/laranja, muda de
+cor para não se confundir. Login, ícone e tema acompanham. As cores do Excel exportado **não mudam** nesta fase.
+
+### 15.6 Menus do Orçafascio: o que entra
+| Situação | Itens |
+|---|---|
+| Já existe, vai para a barra | copiar orçamento, comparação de preços e troca de base, BDI, exportar Excel (sintético), cadernos técnicos, apagar |
+| **Fase A** | módulos, categorias, fim do ativo, tela nova, cores |
+| **Fase B** | resumo por etapa, coluna de peso, orçamento analítico, listas de insumos e de composições, curva ABC de serviços e de insumos, importar itens de outro orçamento, finalizar e bloquear edição |
+| Depois, se fizer falta | cronograma, memorial de cálculo, composição do BDI, observações por item, logo e assinaturas no relatório, histórico, recuperar itens |
+| Fora | BIM, IA, pregão, CDE, permissões, medições, planejamento, financeiro |
+
+Regra da Fase B: preços do orçamento são congelados e editáveis; a soma dos insumos explodidos pode não fechar com o total. O relatório
+mostra essa diferença, nunca a esconde.
+
+### 15.7 Ordem e verificação (Fase A)
+1. Backup do banco e trabalho em cópia (`CONSULTAREF_DATA`).
+2. Categorias e MCP → 3. remoção do ativo → 4. menu lateral e cores → 5. tela do orçamento.
+6. Comparar os 6 orçamentos antes e depois: itens, totais e valores das células do Excel idênticos.
+7. Conferir favoritos, composições próprias, comparação, busca, temas claro e escuro, computador e celular.
+8. Banco real, reinício do servidor, commit e push. Como o MCP muda, será preciso reabrir o Claude.
+
+### 15.8 Perguntas
+1. O sistema abre direto na lista de orçamentos (recomendado) ou numa tela de escolha de módulo?
+2. Fase A primeiro e Fase B depois de usar (recomendado), ou as duas juntas?
+3. Quais relatórios da Fase B são mais importantes?
+
+### 15.9 Como ficou a Fase A
+- Abre na lista de orçamentos (recomendação da pergunta 1; o usuário aprovou a Fase A sem outra indicação).
+- Categorias em ordem alfabética (sem coluna de ordem); "+ Nova categoria" também dentro do campo de escolha.
+- Mudar a categoria não altera a data de atualização do orçamento.
+- MCP: categoria inexistente dá erro com a lista das que existem; só cria com `criar_categoria=true`.
+- Subir, descer e remover foram para o menu ⋮ da linha; várias linhas de uma vez pela seleção.
+- Corrigido defeito da Fase 9 (commit 452ebd5), que tinha apagado do `app.js` a expansão de subcomposições, a calculadora
+  de distância da SETOP e o acompanhamento automático da importação.
+- Verificação: 6 orçamentos com itens, totais e 920 células do Excel idênticos antes e depois.
